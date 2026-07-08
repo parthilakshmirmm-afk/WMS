@@ -1,8 +1,6 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import sqlite3 from 'sqlite3';
-import mysql from 'mysql2/promise';
 import { 
   User, Role, Vehicle, Customer, Material, Transporter, Driver, 
   WeighmentTransaction, WeighingControllerSettings, SystemSettings, AuditLog
@@ -195,7 +193,7 @@ let cachedState: DBState = JSON.parse(JSON.stringify(DEFAULT_STATE));
 
 // SQL persistence engine config
 const isMySQL = process.env.DATABASE_TYPE === 'mysql';
-let sqliteDB: sqlite3.Database | null = null;
+let sqliteDB: any = null;
 let mysqlPool: any = null;
 
 export class DB {
@@ -217,11 +215,14 @@ export class DB {
         port: parseInt(process.env.MYSQL_PORT || process.env.DB_PORT || '3306', 10),
         user: process.env.MYSQL_USER || process.env.DB_USER || 'root',
         password: process.env.MYSQL_PASSWORD || process.env.DB_PASSWORD || '',
-        database: process.env.MYSQL_DATABASE || process.env.DB_NAME || 'weighbridge',
+        database: process.env.MYSQL_DATABASE || process.env.DB_NAME || 'wms',
         connectionLimit: 10
       };
 
       console.log(`[MySQL] Connecting to ${dbConfig.host}:${dbConfig.port}, Database: ${dbConfig.database}...`);
+      
+      const mysqlModule = await import('mysql2/promise');
+      const mysql = mysqlModule.default || mysqlModule;
       mysqlPool = mysql.createPool(dbConfig);
       
       // Test connection
@@ -237,20 +238,27 @@ export class DB {
     }
   }
 
-  private static initSQLite() {
+  private static async initSQLite() {
     const sqlitePath = path.join(DATA_DIR, 'weighbridge.sqlite');
     console.log(`[SQLite] Initializing local database file at: ${sqlitePath}`);
     
-    sqliteDB = new sqlite3.Database(sqlitePath, (err) => {
-      if (err) {
-        console.error('[SQLite] Connection error:', err);
-      } else {
-        console.log('[SQLite] Local database connected successfully.');
-        this.setupTablesSQLite().then(() => {
-          this.syncWithSQL();
-        });
-      }
-    });
+    try {
+      const sqlite3Module = await import('sqlite3');
+      const sqlite3 = sqlite3Module.default || sqlite3Module;
+      
+      sqliteDB = new sqlite3.Database(sqlitePath, (err: any) => {
+        if (err) {
+          console.error('[SQLite] Connection error:', err);
+        } else {
+          console.log('[SQLite] Local database connected successfully.');
+          this.setupTablesSQLite().then(() => {
+            this.syncWithSQL();
+          });
+        }
+      });
+    } catch (err) {
+      console.error('[SQLite] Failed to load sqlite3 package:', err);
+    }
   }
 
   // Set up MySQL schema tables
