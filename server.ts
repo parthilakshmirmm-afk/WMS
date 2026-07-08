@@ -2,14 +2,18 @@ import express, { Request, Response } from 'express';
 import path from 'path';
 import net from 'net';
 import { createServer as createViteServer } from 'vite';
+import dotenv from 'dotenv';
 import { DB, hashPassword } from './server/db';
 import { WeighmentTransaction, Vehicle, User } from './src/types';
+
+// Load environment variables from .env file
+dotenv.config();
 
 // Initialize the database and load seed data
 DB.init();
 
 const app = express();
-const PORT = 3000;
+const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
 app.use(express.json());
 
@@ -1052,9 +1056,32 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`Weighbridge Management Server running at http://0.0.0.0:${PORT}`);
-  });
+  const HOST = process.env.HOST || "0.0.0.0";
+
+  function listenOnPort(port: number) {
+    const server = app.listen(port, HOST, () => {
+      console.log(`\n=============================================================`);
+      console.log(`🚀 Weighbridge Management Server is successfully running!`);
+      console.log(`👉 Local Access URL: http://localhost:${port}`);
+      console.log(`👉 Host Ingress URL: http://${HOST}:${port}`);
+      console.log(`=============================================================\n`);
+    });
+
+    server.on('error', (err: any) => {
+      if (err.code === 'EACCES' || err.code === 'EADDRINUSE') {
+        console.warn(`[WARN] Port ${port} is unavailable or restricted. Trying next port...`);
+        try {
+          server.close();
+        } catch (e) {}
+        listenOnPort(port + 1);
+      } else {
+        console.error('Fatal Server Error:', err);
+        process.exit(1);
+      }
+    });
+  }
+
+  listenOnPort(PORT);
 }
 
 startServer();
