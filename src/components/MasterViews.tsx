@@ -1,0 +1,1072 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  Database, Plus, Edit2, Trash2, Search, Filter, RefreshCw, X, Check, ShieldAlert,
+  Truck, Building2, Package, TruckIcon, UserSquare2, Eye, Tag
+} from 'lucide-react';
+import { api } from '../utils/api';
+import { Vehicle, Customer, Material, Transporter, Driver } from '../types';
+
+interface MasterViewsProps {
+  initialTab?: string;
+  userPrivileges: string[];
+}
+
+export default function MasterViews({ initialTab = 'vehicles', userPrivileges }: MasterViewsProps) {
+  const [activeTab, setActiveTab] = useState(initialTab);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+
+  // Tables State
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [materials, setMaterials] = useState<Material[]>([]);
+  const [transporters, setTransporters] = useState<Transporter[]>([]);
+  const [drivers, setDrivers] = useState<Driver[]>([]);
+
+  // Form Modals State
+  const [showModal, setShowModal] = useState(false);
+  const [modalType, setModalType] = useState<'add' | 'edit'>('add');
+  const [editId, setEditId] = useState<string | null>(null);
+
+  // Individual record form values
+  const [vehicleForm, setVehicleForm] = useState<Partial<Vehicle>>({
+    vehicleNumber: '', rfidTag: '', vehicleType: '10-Wheeler Truck', tareWeight: 0,
+    defaultCustomerId: '', defaultMaterialId: '', defaultTransporterId: '', defaultDriverId: '', status: 'Active'
+  });
+  const [customerForm, setCustomerForm] = useState<Partial<Customer>>({
+    customerCode: '', customerName: '', address: '', contactPerson: '', phone: '', email: '', status: 'Active'
+  });
+  const [materialForm, setMaterialForm] = useState<Partial<Material>>({
+    materialCode: '', materialName: '', unit: 'MT', description: '', status: 'Active'
+  });
+  const [transporterForm, setTransporterForm] = useState<Partial<Transporter>>({
+    transporterCode: '', transporterName: '', phone: '', email: '', status: 'Active'
+  });
+  const [driverForm, setDriverForm] = useState<Partial<Driver>>({
+    driverName: '', mobileNumber: '', licenseNumber: '', transporterName: '', status: 'Active'
+  });
+
+  // Fetch all databases
+  const fetchAllData = async () => {
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const [v, c, m, t, d] = await Promise.all([
+        api.getVehicles(),
+        api.getCustomers(),
+        api.getMaterials(),
+        api.getTransporters(),
+        api.getDrivers()
+      ]);
+      setVehicles(v);
+      setCustomers(c);
+      setMaterials(m);
+      setTransporters(t);
+      setDrivers(d);
+    } catch (e: any) {
+      setErrorMsg(e.message || 'Failed to sync master databases');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchAllData();
+  }, [activeTab]);
+
+  const hasWritePrivilege = () => {
+    return userPrivileges.includes('manage_vehicles'); // Unified write checks
+  };
+
+  const showFeedback = (success: string, error: string = '') => {
+    if (success) {
+      setSuccessMsg(success);
+      setTimeout(() => setSuccessMsg(''), 4000);
+    }
+    if (error) {
+      setErrorMsg(error);
+      setTimeout(() => setErrorMsg(''), 6000);
+    }
+  };
+
+  // Delete Action
+  const handleDelete = async (id: string) => {
+    if (!window.confirm('Are you absolutely sure you want to delete this master entry? This action is permanent.')) return;
+    setErrorMsg('');
+    try {
+      if (activeTab === 'vehicles') {
+        await api.deleteVehicle(id);
+      } else if (activeTab === 'customers') {
+        await api.deleteCustomer(id);
+      } else if (activeTab === 'materials') {
+        await api.deleteMaterial(id);
+      } else if (activeTab === 'transporters') {
+        await api.deleteTransporter(id);
+      } else if (activeTab === 'drivers') {
+        await api.deleteDriver(id);
+      }
+      showFeedback('Entry deleted successfully');
+      fetchAllData();
+    } catch (e: any) {
+      showFeedback('', e.message);
+    }
+  };
+
+  // Open Form Dialogs
+  const openAddModal = () => {
+    if (!hasWritePrivilege()) {
+      alert('Access Denied: Your role does not possess permissions to edit master data.');
+      return;
+    }
+    setErrorMsg('');
+    setModalType('add');
+    setEditId(null);
+    
+    // reset form builders
+    setVehicleForm({ vehicleNumber: '', rfidTag: '', vehicleType: '10-Wheeler Truck', tareWeight: 0, defaultCustomerId: '', defaultMaterialId: '', defaultTransporterId: '', defaultDriverId: '', status: 'Active' });
+    setCustomerForm({ customerCode: '', customerName: '', address: '', contactPerson: '', phone: '', email: '', status: 'Active' });
+    setMaterialForm({ materialCode: '', materialName: '', unit: 'MT', description: '', status: 'Active' });
+    setTransporterForm({ transporterCode: '', transporterName: '', phone: '', email: '', status: 'Active' });
+    setDriverForm({ driverName: '', mobileNumber: '', licenseNumber: '', transporterName: '', status: 'Active' });
+
+    setShowModal(true);
+  };
+
+  const openEditModal = (record: any) => {
+    if (!hasWritePrivilege()) {
+      alert('Access Denied: Your role does not possess permissions to edit master data.');
+      return;
+    }
+    setErrorMsg('');
+    setModalType('edit');
+    setEditId(record.id || record.licenseNumber); // fallback driver primary
+
+    if (activeTab === 'vehicles') {
+      setVehicleForm(record);
+    } else if (activeTab === 'customers') {
+      setCustomerForm(record);
+    } else if (activeTab === 'materials') {
+      setMaterialForm(record);
+    } else if (activeTab === 'transporters') {
+      setTransporterForm(record);
+    } else if (activeTab === 'drivers') {
+      setDriverForm(record);
+    }
+
+    setShowModal(true);
+  };
+
+  // Submit master entry forms
+  const handleFormSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    try {
+      if (activeTab === 'vehicles') {
+        if (!vehicleForm.vehicleNumber) throw new Error('Vehicle Number is required');
+        if (modalType === 'add') {
+          await api.addVehicle(vehicleForm);
+        } else {
+          await api.updateVehicle(editId!, vehicleForm);
+        }
+      } else if (activeTab === 'customers') {
+        if (!customerForm.customerCode || !customerForm.customerName) throw new Error('Code and Name are required');
+        if (modalType === 'add') {
+          await api.addCustomer(customerForm);
+        } else {
+          await api.updateCustomer(editId!, customerForm);
+        }
+      } else if (activeTab === 'materials') {
+        if (!materialForm.materialCode || !materialForm.materialName) throw new Error('Code and Name are required');
+        if (modalType === 'add') {
+          await api.addMaterial(materialForm);
+        } else {
+          await api.updateMaterial(editId!, materialForm);
+        }
+      } else if (activeTab === 'transporters') {
+        if (!transporterForm.transporterCode || !transporterForm.transporterName) throw new Error('Code and Name are required');
+        if (modalType === 'add') {
+          await api.addTransporter(transporterForm);
+        } else {
+          await api.updateTransporter(editId!, transporterForm);
+        }
+      } else if (activeTab === 'drivers') {
+        if (!driverForm.driverName || !driverForm.licenseNumber) throw new Error('Name and License Number are required');
+        if (modalType === 'add') {
+          await api.addDriver(driverForm);
+        } else {
+          await api.updateDriver(editId!, driverForm);
+        }
+      }
+
+      showFeedback(`Entry ${modalType === 'add' ? 'created' : 'modified'} successfully`);
+      setShowModal(false);
+      fetchAllData();
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Validation Failed');
+    }
+  };
+
+  // Render Forms Inside Modal
+  const renderFormFields = () => {
+    if (activeTab === 'vehicles') {
+      return (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase">Vehicle Registration Number *</label>
+              <input 
+                type="text" 
+                required
+                placeholder="MH-12-AB-1234"
+                value={vehicleForm.vehicleNumber}
+                onChange={e => setVehicleForm({...vehicleForm, vehicleNumber: e.target.value.toUpperCase()})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold uppercase focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase">RFID Tag Serial</label>
+              <input 
+                type="text" 
+                placeholder="RFID0000X"
+                value={vehicleForm.rfidTag}
+                onChange={e => setVehicleForm({...vehicleForm, rfidTag: e.target.value.toUpperCase()})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold uppercase focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase">Vehicle Chassis Type</label>
+              <select 
+                value={vehicleForm.vehicleType}
+                onChange={e => setVehicleForm({...vehicleForm, vehicleType: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-medium focus:ring-2 focus:ring-blue-500 outline-none"
+              >
+                <option value="6-Wheeler Dumper">6-Wheeler Dumper</option>
+                <option value="10-Wheeler Truck">10-Wheeler Truck</option>
+                <option value="12-Wheeler Tipper">12-Wheeler Tipper</option>
+                <option value="14-Wheeler Trailer">14-Wheeler Trailer</option>
+                <option value="18-Wheeler Trailer">18-Wheeler Trailer</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase">Known Tare Weight (kg)</label>
+              <input 
+                type="number" 
+                value={vehicleForm.tareWeight || ''}
+                placeholder="8500"
+                onChange={e => setVehicleForm({...vehicleForm, tareWeight: Number(e.target.value)})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-mono font-bold text-slate-900 focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="border-t border-slate-100 pt-4 space-y-3">
+            <h4 className="text-xs font-bold text-slate-400 uppercase tracking-widest">Weighment Defaults</h4>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-500">Default Customer/Company</label>
+                <select 
+                  value={vehicleForm.defaultCustomerId || ''}
+                  onChange={e => setVehicleForm({...vehicleForm, defaultCustomerId: e.target.value})}
+                  className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                >
+                  <option value="">-- No Default --</option>
+                  {customers.map(c => <option key={c.id} value={c.id}>{c.customerName}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-500">Default Material</label>
+                <select 
+                  value={vehicleForm.defaultMaterialId || ''}
+                  onChange={e => setVehicleForm({...vehicleForm, defaultMaterialId: e.target.value})}
+                  className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                >
+                  <option value="">-- No Default --</option>
+                  {materials.map(m => <option key={m.id} value={m.id}>{m.materialName}</option>)}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-500">Default Transporter</label>
+                <select 
+                  value={vehicleForm.defaultTransporterId || ''}
+                  onChange={e => setVehicleForm({...vehicleForm, defaultTransporterId: e.target.value})}
+                  className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                >
+                  <option value="">-- No Default --</option>
+                  {transporters.map(t => <option key={t.id} value={t.id}>{t.transporterName}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-500">Default Driver</label>
+                <select 
+                  value={vehicleForm.defaultDriverId || ''}
+                  onChange={e => setVehicleForm({...vehicleForm, defaultDriverId: e.target.value})}
+                  className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                >
+                  <option value="">-- No Default --</option>
+                  {drivers.map(d => <option key={d.driverName} value={d.driverName}>{d.driverName}</option>)}
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase">Registration Status</label>
+            <div className="flex gap-4 mt-2">
+              <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                <input 
+                  type="radio" 
+                  checked={vehicleForm.status === 'Active'} 
+                  onChange={() => setVehicleForm({...vehicleForm, status: 'Active'})} 
+                  className="w-4 h-4 text-blue-600"
+                /> Active
+              </label>
+              <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                <input 
+                  type="radio" 
+                  checked={vehicleForm.status === 'Inactive'} 
+                  onChange={() => setVehicleForm({...vehicleForm, status: 'Inactive'})} 
+                  className="w-4 h-4 text-blue-600"
+                /> Inactive
+              </label>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (activeTab === 'customers') {
+      return (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase">Customer unique Code *</label>
+              <input 
+                type="text" 
+                required
+                disabled={modalType === 'edit'}
+                placeholder="CUST-000"
+                value={customerForm.customerCode}
+                onChange={e => setCustomerForm({...customerForm, customerCode: e.target.value.toUpperCase()})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold uppercase disabled:bg-slate-150 focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase">Company Name *</label>
+              <input 
+                type="text" 
+                required
+                placeholder="Tata Steel Ltd"
+                value={customerForm.customerName}
+                onChange={e => setCustomerForm({...customerForm, customerName: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase">Registered Office Address</label>
+            <textarea 
+              rows={2}
+              placeholder="Gate No 4, Sector 12, Jamshedpur"
+              value={customerForm.address}
+              onChange={e => setCustomerForm({...customerForm, address: e.target.value})}
+              className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-3 gap-4">
+            <div className="col-span-1">
+              <label className="block text-xs font-medium text-slate-500">Contact Person</label>
+              <input 
+                type="text" 
+                placeholder="Sales Manager"
+                value={customerForm.contactPerson}
+                onChange={e => setCustomerForm({...customerForm, contactPerson: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+            <div className="col-span-1">
+              <label className="block text-xs font-medium text-slate-500">Phone No</label>
+              <input 
+                type="text" 
+                placeholder="9876543210"
+                value={customerForm.phone}
+                onChange={e => setCustomerForm({...customerForm, phone: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+            <div className="col-span-1">
+              <label className="block text-xs font-medium text-slate-500">Email Address</label>
+              <input 
+                type="email" 
+                placeholder="invoice@tata.com"
+                value={customerForm.email}
+                onChange={e => setCustomerForm({...customerForm, email: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase">Customer Registry Status</label>
+            <div className="flex gap-4 mt-2">
+              <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                <input 
+                  type="radio" 
+                  checked={customerForm.status === 'Active'} 
+                  onChange={() => setCustomerForm({...customerForm, status: 'Active'})} 
+                  className="w-4 h-4 text-blue-600"
+                /> Active
+              </label>
+              <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                <input 
+                  type="radio" 
+                  checked={customerForm.status === 'Inactive'} 
+                  onChange={() => setCustomerForm({...customerForm, status: 'Inactive'})} 
+                  className="w-4 h-4 text-blue-600"
+                /> Inactive
+              </label>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (activeTab === 'materials') {
+      return (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase">Material Code *</label>
+              <input 
+                type="text" 
+                required
+                disabled={modalType === 'edit'}
+                placeholder="MAT-00"
+                value={materialForm.materialCode}
+                onChange={e => setMaterialForm({...materialForm, materialCode: e.target.value.toUpperCase()})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold uppercase disabled:bg-slate-150 focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase">Material Name *</label>
+              <input 
+                type="text" 
+                required
+                placeholder="Portland Cement"
+                value={materialForm.materialName}
+                onChange={e => setMaterialForm({...materialForm, materialName: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase">Weighment Unit *</label>
+              <select 
+                value={materialForm.unit}
+                onChange={e => setMaterialForm({...materialForm, unit: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              >
+                <option value="MT">MT (Metric Ton)</option>
+                <option value="kg">kg (Kilograms)</option>
+                <option value="Bags">Bags</option>
+                <option value="Tons">Tons</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase">Description</label>
+              <input 
+                type="text" 
+                placeholder="Standard OPC 53 Grade"
+                value={materialForm.description}
+                onChange={e => setMaterialForm({...materialForm, description: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase">Status</label>
+            <div className="flex gap-4 mt-2">
+              <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                <input 
+                  type="radio" 
+                  checked={materialForm.status === 'Active'} 
+                  onChange={() => setMaterialForm({...materialForm, status: 'Active'})} 
+                  className="w-4 h-4 text-blue-600"
+                /> Active
+              </label>
+              <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                <input 
+                  type="radio" 
+                  checked={materialForm.status === 'Inactive'} 
+                  onChange={() => setMaterialForm({...materialForm, status: 'Inactive'})} 
+                  className="w-4 h-4 text-blue-600"
+                /> Inactive
+              </label>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (activeTab === 'transporters') {
+      return (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase">Transporter Code *</label>
+              <input 
+                type="text" 
+                required
+                disabled={modalType === 'edit'}
+                placeholder="TRANS-00"
+                value={transporterForm.transporterCode}
+                onChange={e => setTransporterForm({...transporterForm, transporterCode: e.target.value.toUpperCase()})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold uppercase disabled:bg-slate-150 focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase">Transporter Agency Name *</label>
+              <input 
+                type="text" 
+                required
+                placeholder="LogiExpress Carriers"
+                value={transporterForm.transporterName}
+                onChange={e => setTransporterForm({...transporterForm, transporterName: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-500">Contact Number</label>
+              <input 
+                type="text" 
+                placeholder="9900112233"
+                value={transporterForm.phone}
+                onChange={e => setTransporterForm({...transporterForm, phone: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-500">Booking Email Address</label>
+              <input 
+                type="email" 
+                placeholder="booking@logi.com"
+                value={transporterForm.email}
+                onChange={e => setTransporterForm({...transporterForm, email: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase">Status</label>
+            <div className="flex gap-4 mt-2">
+              <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                <input 
+                  type="radio" 
+                  checked={transporterForm.status === 'Active'} 
+                  onChange={() => setTransporterForm({...transporterForm, status: 'Active'})} 
+                  className="w-4 h-4 text-blue-600"
+                /> Active
+              </label>
+              <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                <input 
+                  type="radio" 
+                  checked={transporterForm.status === 'Inactive'} 
+                  onChange={() => setTransporterForm({...transporterForm, status: 'Inactive'})} 
+                  className="w-4 h-4 text-blue-600"
+                /> Inactive
+              </label>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (activeTab === 'drivers') {
+      return (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase">Driver Name *</label>
+              <input 
+                type="text" 
+                required
+                placeholder="Harpreet Singh"
+                value={driverForm.driverName}
+                onChange={e => setDriverForm({...driverForm, driverName: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase">Driver Mobile Number</label>
+              <input 
+                type="text" 
+                placeholder="9112233445"
+                value={driverForm.mobileNumber}
+                onChange={e => setDriverForm({...driverForm, mobileNumber: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase">Commercial License No *</label>
+              <input 
+                type="text" 
+                required
+                placeholder="DL-552019"
+                value={driverForm.licenseNumber}
+                onChange={e => setDriverForm({...driverForm, licenseNumber: e.target.value.toUpperCase()})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-mono font-bold uppercase focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase">Agency Transporter Name *</label>
+              <select 
+                value={driverForm.transporterName}
+                required
+                onChange={e => setDriverForm({...driverForm, transporterName: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              >
+                <option value="">-- Select Transporter --</option>
+                {transporters.map(t => <option key={t.id} value={t.transporterName}>{t.transporterName}</option>)}
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase">Status</label>
+            <div className="flex gap-4 mt-2">
+              <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                <input 
+                  type="radio" 
+                  checked={driverForm.status === 'Active'} 
+                  onChange={() => setDriverForm({...driverForm, status: 'Active'})} 
+                  className="w-4 h-4 text-blue-600"
+                /> Active
+              </label>
+              <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                <input 
+                  type="radio" 
+                  checked={driverForm.status === 'Inactive'} 
+                  onChange={() => setDriverForm({...driverForm, status: 'Inactive'})} 
+                  className="w-4 h-4 text-blue-600"
+                /> Inactive
+              </label>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return null;
+  };
+
+  // Filter lists based on search
+  const filteredVehicles = vehicles.filter(v => 
+    v.vehicleNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    (v.rfidTag && v.rfidTag.toLowerCase().includes(searchQuery.toLowerCase()))
+  );
+  const filteredCustomers = customers.filter(c => 
+    c.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    c.customerCode.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+  const filteredMaterials = materials.filter(m => 
+    m.materialName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    m.materialCode.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+  const filteredTransporters = transporters.filter(t => 
+    t.transporterName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    t.transporterCode.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+  const filteredDrivers = drivers.filter(d => 
+    d.driverName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    d.licenseNumber.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
+  return (
+    <div id="master-views-main" className="space-y-6 font-sans">
+      
+      {/* Tab select bar */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b-2 border-slate-950 pb-4">
+        <div>
+          <h1 className="text-2xl font-black text-slate-900 tracking-tight uppercase font-display">Master Registries</h1>
+          <p className="text-xs font-bold text-slate-500 uppercase tracking-wide">Add, edit, or search master weighment settings and credentials</p>
+        </div>
+        
+        {/* Tab Headers */}
+        <div className="flex flex-wrap bg-slate-200 p-1.5 rounded-xl border-2 border-slate-950 shadow-[3px_3px_0px_#000] gap-1">
+          <button 
+            onClick={() => { setActiveTab('vehicles'); setSearchQuery(''); }}
+            className={`px-3.5 py-1.5 text-xs font-black rounded-lg transition-all flex items-center gap-1.5 ${activeTab === 'vehicles' ? 'bg-[#F97316] text-white border-2 border-slate-950 shadow-[2px_2px_0px_#000] translate-y-[-1px]' : 'text-slate-700 hover:text-slate-950 hover:bg-slate-350'}`}
+          >
+            <Truck className="w-3.5 h-3.5" /> Vehicles
+          </button>
+          <button 
+            onClick={() => { setActiveTab('customers'); setSearchQuery(''); }}
+            className={`px-3.5 py-1.5 text-xs font-black rounded-lg transition-all flex items-center gap-1.5 ${activeTab === 'customers' ? 'bg-[#F97316] text-white border-2 border-slate-950 shadow-[2px_2px_0px_#000] translate-y-[-1px]' : 'text-slate-700 hover:text-slate-950 hover:bg-slate-350'}`}
+          >
+            <Building2 className="w-3.5 h-3.5" /> Customers
+          </button>
+          <button 
+            onClick={() => { setActiveTab('materials'); setSearchQuery(''); }}
+            className={`px-3.5 py-1.5 text-xs font-black rounded-lg transition-all flex items-center gap-1.5 ${activeTab === 'materials' ? 'bg-[#F97316] text-white border-2 border-slate-950 shadow-[2px_2px_0px_#000] translate-y-[-1px]' : 'text-slate-700 hover:text-slate-950 hover:bg-slate-350'}`}
+          >
+            <Package className="w-3.5 h-3.5" /> Materials
+          </button>
+          <button 
+            onClick={() => { setActiveTab('transporters'); setSearchQuery(''); }}
+            className={`px-3.5 py-1.5 text-xs font-black rounded-lg transition-all flex items-center gap-1.5 ${activeTab === 'transporters' ? 'bg-[#F97316] text-white border-2 border-slate-950 shadow-[2px_2px_0px_#000] translate-y-[-1px]' : 'text-slate-700 hover:text-slate-950 hover:bg-slate-350'}`}
+          >
+            <TruckIcon className="w-3.5 h-3.5" /> Transporters
+          </button>
+          <button 
+            onClick={() => { setActiveTab('drivers'); setSearchQuery(''); }}
+            className={`px-3.5 py-1.5 text-xs font-black rounded-lg transition-all flex items-center gap-1.5 ${activeTab === 'drivers' ? 'bg-[#F97316] text-white border-2 border-slate-950 shadow-[2px_2px_0px_#000] translate-y-[-1px]' : 'text-slate-700 hover:text-slate-950 hover:bg-slate-350'}`}
+          >
+            <UserSquare2 className="w-3.5 h-3.5" /> Drivers
+          </button>
+        </div>
+      </div>
+ 
+      {/* Operation Filters */}
+      <div className="bento-card p-4 bg-white flex flex-col sm:flex-row items-center justify-between gap-4">
+        
+        {/* Search */}
+        <div className="relative w-full sm:w-80">
+          <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
+          <input 
+            type="text" 
+            placeholder={`Search ${activeTab}...`}
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+            className="w-full pl-10 pr-4 py-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold outline-none focus:ring-2 focus:ring-[#F97316]"
+          />
+        </div>
+ 
+        {/* Action button */}
+        <div className="flex items-center gap-3 w-full sm:w-auto shrink-0 justify-end">
+          <button 
+            onClick={fetchAllData}
+            className="p-2 border-2 border-slate-950 bg-white rounded-lg text-slate-900 shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none hover:bg-slate-50 transition"
+            title="Sync Data"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+          
+          {hasWritePrivilege() && (
+            <button
+              onClick={openAddModal}
+              className="bento-btn-primary py-2.5 px-4 text-xs flex items-center gap-1.5"
+            >
+              <Plus className="w-4 h-4" /> Add New Registry
+            </button>
+          )}
+        </div>
+      </div>
+ 
+      {/* Success / Error Banners */}
+      {successMsg && (
+        <div className="bg-emerald-50 border-2 border-slate-950 text-emerald-950 rounded-xl p-3.5 text-xs font-bold flex items-center gap-2 shadow-[2px_2px_0px_#000]">
+          <Check className="w-4 h-4 text-emerald-600" /> {successMsg}
+        </div>
+      )}
+      {errorMsg && (
+        <div className="bg-rose-50 border-2 border-slate-950 text-rose-950 rounded-xl p-3.5 text-xs font-bold flex items-center gap-2 shadow-[2px_2px_0px_#000]">
+          <ShieldAlert className="w-4 h-4 text-rose-600" /> {errorMsg}
+        </div>
+      )}
+
+      {/* Master Data Grid display */}
+      <div className="bento-card bg-white overflow-hidden">
+        {loading ? (
+          <div className="p-12 text-center text-slate-500 text-xs flex flex-col items-center gap-2 font-mono font-bold uppercase">
+            <RefreshCw className="w-6 h-6 animate-spin text-[#F97316]" />
+            Syncing registry database...
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            {/* Tab 1: Vehicles */}
+            {activeTab === 'vehicles' && (
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-slate-50 border-b-2 border-slate-950 font-black text-slate-900 uppercase font-mono text-[10px] tracking-wider">
+                  <tr>
+                    <th className="py-3 px-5">Vehicle Registration</th>
+                    <th className="py-3 px-5">RFID tag</th>
+                    <th className="py-3 px-5">Chassis Type</th>
+                    <th className="py-3 px-5">Tare weight</th>
+                    <th className="py-3 px-5">Customer Default</th>
+                    <th className="py-3 px-5">Material Default</th>
+                    <th className="py-3 px-5">Status</th>
+                    <th className="py-3 px-5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y-2 divide-slate-100 font-bold text-slate-900">
+                  {filteredVehicles.length === 0 ? (
+                    <tr><td colSpan={8} className="py-8 text-center text-slate-400 italic font-bold">No vehicle records found</td></tr>
+                  ) : (
+                    filteredVehicles.map((v) => (
+                      <tr key={v.id} className="hover:bg-slate-50">
+                        <td className="py-3.5 px-5 font-black font-mono text-slate-950">{v.vehicleNumber}</td>
+                        <td className="py-3.5 px-5 font-mono text-slate-500">
+                          {v.rfidTag ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-black text-slate-950 bg-slate-100 px-2 py-0.5 rounded border border-slate-950">
+                              <Tag className="w-3 h-3 text-[#F97316]" /> {v.rfidTag}
+                            </span>
+                          ) : 'None'}
+                        </td>
+                        <td className="py-3.5 px-5 text-slate-700">{v.vehicleType}</td>
+                        <td className="py-3.5 px-5 font-mono font-black text-slate-950">{v.tareWeight.toLocaleString()} kg</td>
+                        <td className="py-3.5 px-5 text-slate-600 max-w-[150px] truncate">
+                          {customers.find(c => c.id === v.defaultCustomerId)?.customerName || <span className="text-slate-300 italic">None</span>}
+                        </td>
+                        <td className="py-3.5 px-5 text-slate-600 max-w-[150px] truncate">
+                          {materials.find(m => m.id === v.defaultMaterialId)?.materialName || <span className="text-slate-300 italic">None</span>}
+                        </td>
+                        <td className="py-3.5 px-5">
+                          <span className={`inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full border-2 border-slate-950 ${v.status === 'Active' ? 'bg-emerald-100 text-emerald-950' : 'bg-slate-100 text-slate-500'}`}>
+                            {v.status.toUpperCase()}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-5 text-right space-x-1.5">
+                          <button onClick={() => openEditModal(v)} className="p-1.5 text-slate-700 hover:text-blue-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors"><Edit2 className="w-3.5 h-3.5" /></button>
+                          <button onClick={() => handleDelete(v.id)} className="p-1.5 text-slate-700 hover:text-red-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            )}
+ 
+            {/* Tab 2: Customers */}
+            {activeTab === 'customers' && (
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-slate-50 border-b-2 border-slate-950 font-black text-slate-900 uppercase font-mono text-[10px] tracking-wider">
+                  <tr>
+                    <th className="py-3 px-5">Code</th>
+                    <th className="py-3 px-5">Customer Name</th>
+                    <th className="py-3 px-5">Billing Address</th>
+                    <th className="py-3 px-5">Contact Person</th>
+                    <th className="py-3 px-5">Phone No</th>
+                    <th className="py-3 px-5">Status</th>
+                    <th className="py-3 px-5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y-2 divide-slate-100 font-bold text-slate-900">
+                  {filteredCustomers.length === 0 ? (
+                    <tr><td colSpan={7} className="py-8 text-center text-slate-400 italic font-bold">No customer records found</td></tr>
+                  ) : (
+                    filteredCustomers.map((c) => (
+                      <tr key={c.id} className="hover:bg-slate-50">
+                        <td className="py-3.5 px-5 font-black font-mono text-slate-950">{c.customerCode}</td>
+                        <td className="py-3.5 px-5 font-black text-slate-950">{c.customerName}</td>
+                        <td className="py-3.5 px-5 text-slate-600 truncate max-w-[200px]" title={c.address}>{c.address || 'N/A'}</td>
+                        <td className="py-3.5 px-5 text-slate-700">{c.contactPerson || 'N/A'}</td>
+                        <td className="py-3.5 px-5 font-mono text-slate-600">{c.phone || 'N/A'}</td>
+                        <td className="py-3.5 px-5">
+                          <span className={`inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full border-2 border-slate-950 ${c.status === 'Active' ? 'bg-emerald-100 text-emerald-950' : 'bg-slate-100 text-slate-500'}`}>
+                            {c.status.toUpperCase()}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-5 text-right space-x-1.5">
+                          <button onClick={() => openEditModal(c)} className="p-1.5 text-slate-700 hover:text-blue-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors"><Edit2 className="w-3.5 h-3.5" /></button>
+                          <button onClick={() => handleDelete(c.id)} className="p-1.5 text-slate-700 hover:text-red-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            )}
+ 
+            {/* Tab 3: Materials */}
+            {activeTab === 'materials' && (
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-slate-50 border-b-2 border-slate-950 font-black text-slate-900 uppercase font-mono text-[10px] tracking-wider">
+                  <tr>
+                    <th className="py-3 px-5">Code</th>
+                    <th className="py-3 px-5">Material Name</th>
+                    <th className="py-3 px-5">Unit</th>
+                    <th className="py-3 px-5">Description</th>
+                    <th className="py-3 px-5">Status</th>
+                    <th className="py-3 px-5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y-2 divide-slate-100 font-bold text-slate-900">
+                  {filteredMaterials.length === 0 ? (
+                    <tr><td colSpan={6} className="py-8 text-center text-slate-400 italic font-bold">No material records found</td></tr>
+                  ) : (
+                    filteredMaterials.map((m) => (
+                      <tr key={m.id} className="hover:bg-slate-50">
+                        <td className="py-3.5 px-5 font-black font-mono text-slate-950">{m.materialCode}</td>
+                        <td className="py-3.5 px-5 font-black text-slate-950">{m.materialName}</td>
+                        <td className="py-3.5 px-5 font-black text-slate-900"><span className="bg-slate-100 px-2.5 py-1 rounded-md border border-slate-950 font-mono text-[11px]">{m.unit}</span></td>
+                        <td className="py-3.5 px-5 text-slate-600">{m.description || 'N/A'}</td>
+                        <td className="py-3.5 px-5">
+                          <span className={`inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full border-2 border-slate-950 ${m.status === 'Active' ? 'bg-emerald-100 text-emerald-950' : 'bg-slate-100 text-slate-500'}`}>
+                            {m.status.toUpperCase()}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-5 text-right space-x-1.5">
+                          <button onClick={() => openEditModal(m)} className="p-1.5 text-slate-700 hover:text-blue-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors"><Edit2 className="w-3.5 h-3.5" /></button>
+                          <button onClick={() => handleDelete(m.id)} className="p-1.5 text-slate-700 hover:text-red-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            )}
+ 
+            {/* Tab 4: Transporters */}
+            {activeTab === 'transporters' && (
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-slate-50 border-b-2 border-slate-950 font-black text-slate-900 uppercase font-mono text-[10px] tracking-wider">
+                  <tr>
+                    <th className="py-3 px-5">Code</th>
+                    <th className="py-3 px-5">Transporter Agency</th>
+                    <th className="py-3 px-5">Phone No</th>
+                    <th className="py-3 px-5">Email Address</th>
+                    <th className="py-3 px-5">Status</th>
+                    <th className="py-3 px-5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y-2 divide-slate-100 font-bold text-slate-900">
+                  {filteredTransporters.length === 0 ? (
+                    <tr><td colSpan={6} className="py-8 text-center text-slate-400 italic font-bold">No transporter records found</td></tr>
+                  ) : (
+                    filteredTransporters.map((t) => (
+                      <tr key={t.id} className="hover:bg-slate-50">
+                        <td className="py-3.5 px-5 font-black font-mono text-slate-950">{t.transporterCode}</td>
+                        <td className="py-3.5 px-5 font-black text-slate-950">{t.transporterName}</td>
+                        <td className="py-3.5 px-5 font-mono text-slate-600">{t.phone || 'N/A'}</td>
+                        <td className="py-3.5 px-5 text-slate-600">{t.email || 'N/A'}</td>
+                        <td className="py-3.5 px-5">
+                          <span className={`inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full border-2 border-slate-950 ${t.status === 'Active' ? 'bg-emerald-100 text-emerald-950' : 'bg-slate-100 text-slate-500'}`}>
+                            {t.status.toUpperCase()}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-5 text-right space-x-1.5">
+                          <button onClick={() => openEditModal(t)} className="p-1.5 text-slate-700 hover:text-blue-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors"><Edit2 className="w-3.5 h-3.5" /></button>
+                          <button onClick={() => handleDelete(t.id)} className="p-1.5 text-slate-700 hover:text-red-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            )}
+ 
+            {/* Tab 5: Drivers */}
+            {activeTab === 'drivers' && (
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-slate-50 border-b-2 border-slate-950 font-black text-slate-900 uppercase font-mono text-[10px] tracking-wider">
+                  <tr>
+                    <th className="py-3 px-5">Driver Name</th>
+                    <th className="py-3 px-5">Mobile Phone</th>
+                    <th className="py-3 px-5">License Number</th>
+                    <th className="py-3 px-5">Assigned Transporter</th>
+                    <th className="py-3 px-5">Status</th>
+                    <th className="py-3 px-5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y-2 divide-slate-100 font-bold text-slate-900">
+                  {filteredDrivers.length === 0 ? (
+                    <tr><td colSpan={6} className="py-8 text-center text-slate-400 italic font-bold">No driver records found</td></tr>
+                  ) : (
+                    filteredDrivers.map((d, index) => (
+                      <tr key={d.id || index} className="hover:bg-slate-50">
+                        <td className="py-3.5 px-5 font-black text-slate-950">{d.driverName}</td>
+                        <td className="py-3.5 px-5 font-mono text-slate-600">{d.mobileNumber || 'N/A'}</td>
+                        <td className="py-3.5 px-5 font-mono font-black text-slate-950">{d.licenseNumber}</td>
+                        <td className="py-3.5 px-5 text-slate-600">{d.transporterName}</td>
+                        <td className="py-3.5 px-5">
+                          <span className={`inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full border-2 border-slate-950 ${d.status === 'Active' ? 'bg-emerald-100 text-emerald-950' : 'bg-slate-100 text-slate-500'}`}>
+                            {d.status.toUpperCase()}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-5 text-right space-x-1.5">
+                          <button onClick={() => openEditModal(d)} className="p-1.5 text-slate-700 hover:text-blue-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors"><Edit2 className="w-3.5 h-3.5" /></button>
+                          <button onClick={() => handleDelete(d.id || d.licenseNumber)} className="p-1.5 text-slate-700 hover:text-red-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* FORM DRAWER/MODAL POPUP */}
+      {showModal && (
+        <div id="master-drawer-modal" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border-4 border-slate-950 shadow-[8px_8px_0px_#0F172A] w-full max-w-lg overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
+            
+            {/* Modal Title */}
+            <div className="bg-slate-950 text-white px-6 py-4.5 flex items-center justify-between border-b-4 border-slate-950">
+              <h3 className="font-black text-xs tracking-wider uppercase font-mono">
+                {modalType === 'add' ? 'Create Master Registry Entry' : 'Modify Master Registry Entry'}
+              </h3>
+              <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-white transition p-1.5 rounded-full hover:bg-slate-800">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Form body */}
+            <form onSubmit={handleFormSubmit} className="flex-1 overflow-y-auto p-6 space-y-4">
+              
+              {/* Context notification error inside modal */}
+              {errorMsg && (
+                <div className="bg-red-50 border-2 border-slate-950 text-red-950 p-3 rounded-xl text-xs font-bold flex items-center gap-2">
+                  <ShieldAlert className="w-4.5 h-4.5 shrink-0 text-red-600" /> {errorMsg}
+                </div>
+              )}
+
+              <div className="text-slate-950 [&_input]:bento-input [&_select]:bento-input [&_textarea]:bento-input [&_label]:block [&_label]:text-[10px] [&_label]:font-black [&_label]:text-slate-500 [&_label]:uppercase [&_label]:tracking-wider [&_label]:font-mono">
+                {renderFormFields()}
+              </div>
+
+              {/* Action Buttons */}
+              <div className="pt-5 mt-2 border-t-2 border-slate-100 flex items-center justify-end gap-3">
+                <button 
+                  type="button"
+                  onClick={() => setShowModal(false)}
+                  className="px-4 py-2 border-2 border-slate-950 text-slate-900 text-xs font-black rounded-lg hover:bg-slate-100 transition-all shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none"
+                >
+                  Cancel
+                </button>
+                <button 
+                  type="submit"
+                  className="bento-btn-primary px-5 py-2.5 text-xs font-black uppercase tracking-wider font-mono"
+                >
+                  {modalType === 'add' ? 'Add Entry' : 'Save Changes'}
+                </button>
+              </div>
+
+            </form>
+
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}

@@ -1,0 +1,526 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  Compass, Search, Filter, Printer, Download, RefreshCw, FileText, 
+  Trash2, ShieldAlert, ArrowRightLeft, User, Check, ShieldCheck, BadgeInfo, Eye, Tag
+} from 'lucide-react';
+import { api } from '../utils/api';
+import { WeighmentTransaction, AuditLog } from '../types';
+
+interface ReportsViewProps {
+  onPrintTicket: (tx: WeighmentTransaction) => void;
+  userPrivileges: string[];
+}
+
+type ReportType = 
+  | 'detailed' | 'daily' | 'vehicle' | 'customer' | 'material' | 'transporter' 
+  | 'driver' | 'pending' | 'completed' | 'single' | 'standard' | 'audit_logs' | 'cancelled';
+
+export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsViewProps) {
+  const [reportType, setReportType] = useState<ReportType>('detailed');
+  const [transactions, setTransactions] = useState<WeighmentTransaction[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  // Filter Variables
+  const [startDate, setStartDate] = useState(new Date().toISOString().slice(0, 10)); // Default today
+  const [endDate, setEndDate] = useState(new Date().toISOString().slice(0, 10));
+  const [vehicleQuery, setVehicleQuery] = useState('');
+  const [customerQuery, setCustomerQuery] = useState('');
+  const [materialQuery, setMaterialQuery] = useState('');
+  const [transporterQuery, setTransporterQuery] = useState('');
+  const [driverQuery, setDriverQuery] = useState('');
+
+  // Dialog controllers for cancellation
+  const [cancellingTx, setCancellingTx] = useState<WeighmentTransaction | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
+
+  // Status/Audit message
+  const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+
+  const fetchLogs = async () => {
+    setLoading(true);
+    setErrorMsg('');
+    try {
+      const [txs, logs] = await Promise.all([
+        api.getTransactions(),
+        api.getAuditLogs()
+      ]);
+      setTransactions(txs);
+      setAuditLogs(logs);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to pull transaction logs.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchLogs();
+  }, [reportType]);
+
+  const hasDeletePrivilege = () => {
+    return userPrivileges.includes('delete_transaction');
+  };
+
+  const hasExportPrivilege = () => {
+    return userPrivileges.includes('export_reports');
+  };
+
+  // Filter Transaction Logic
+  const filteredTransactions = transactions.filter(tx => {
+    // 1. Date Range checks
+    const txDate = tx.firstWeightTime.slice(0, 10);
+    if (startDate && txDate < startDate) return false;
+    if (endDate && txDate > endDate) return false;
+
+    // 2. Keyword query matches
+    if (vehicleQuery && !tx.vehicleNumber.toLowerCase().includes(vehicleQuery.toLowerCase())) return false;
+    if (customerQuery && !tx.customerName.toLowerCase().includes(customerQuery.toLowerCase())) return false;
+    if (materialQuery && !tx.materialName.toLowerCase().includes(materialQuery.toLowerCase())) return false;
+    if (transporterQuery && !tx.transporterName.toLowerCase().includes(transporterQuery.toLowerCase())) return false;
+    if (driverQuery && !tx.driverName.toLowerCase().includes(driverQuery.toLowerCase())) return false;
+
+    // 3. Report specific type logic
+    switch (reportType) {
+      case 'cancelled':
+        return tx.isCancelled === true;
+      case 'pending':
+        return tx.status === 'Pending' && !tx.isCancelled;
+      case 'completed':
+        return tx.status === 'Completed' && !tx.isCancelled;
+      case 'single':
+        return tx.processType === 'Single' && !tx.isCancelled;
+      case 'standard':
+        return tx.processType === 'Standard' && !tx.isCancelled;
+      default:
+        // 'detailed' or 'daily' or specific registry groupings are filtered via text queries or date defaults
+        return true;
+    }
+  });
+
+  // Cancel Transaction Action
+  const triggerCancelDialog = (tx: WeighmentTransaction) => {
+    if (!hasDeletePrivilege()) {
+      alert('Access Denied: Your account role does not have permission to void weighment dockets.');
+      return;
+    }
+    setCancelReason('');
+    setCancellingTx(tx);
+  };
+
+  const submitCancellation = async () => {
+    if (!cancelReason.trim()) {
+      alert('Cancellation reason is required to audit this voided transaction.');
+      return;
+    }
+    try {
+      await api.cancelTransaction(cancellingTx!.id, cancelReason);
+      setSuccessMsg(`Docket ${cancellingTx!.transactionNo} voided and audited successfully.`);
+      setCancellingTx(null);
+      fetchLogs();
+      setTimeout(() => setSuccessMsg(''), 4000);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to void docket.');
+    }
+  };
+
+  // Export Simulations
+  const handleExport = (format: 'Excel' | 'PDF') => {
+    if (!hasExportPrivilege()) {
+      alert('Access Denied: Your user role does not contain report exporting privileges.');
+      return;
+    }
+    
+    // Aesthetic fake export trigger
+    setSuccessMsg(`Simulated Export Successful: Downloaded report as ${format} (${filteredTransactions.length} items parsed)`);
+    setTimeout(() => setSuccessMsg(''), 5000);
+  };
+
+  return (
+    <div id="reports-view-main" className="space-y-6 font-sans">
+      
+      {/* Title & Report Selector */}
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b-2 border-slate-950 pb-4">
+        <div>
+          <h1 className="text-2xl font-black text-slate-900 tracking-tight uppercase font-display">Audit & Transaction Reports</h1>
+          <p className="text-xs font-bold text-slate-500 uppercase tracking-wide">Generate logs, track user activity, check pending vehicles, or void tickets</p>
+        </div>
+
+        {/* Report Category Select */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Select Report Ledger:</label>
+          <select
+            value={reportType}
+            onChange={e => {
+              setReportType(e.target.value as ReportType);
+              // Clear queries on shift
+              setVehicleQuery('');
+              setCustomerQuery('');
+              setMaterialQuery('');
+            }}
+            className="p-2.5 bg-white border-2 border-slate-950 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-[#F97316] outline-none shadow-[2px_2px_0px_#000]"
+          >
+            <option value="detailed">Detailed Transaction Log</option>
+            <option value="daily">Daily Weighment Ledger</option>
+            <option value="pending">Pending Vehicle Report</option>
+            <option value="completed">Completed Ticket Report</option>
+            <option value="single">Single Process Report</option>
+            <option value="standard">Standard Process Report</option>
+            <option value="cancelled">Voided / Cancelled Tickets</option>
+            <option value="audit_logs">System User Activity Audit</option>
+          </select>
+        </div>
+      </div>
+
+      {/* FILTER METRICS BOX (Not shown for basic user activity logs) */}
+      {reportType !== 'audit_logs' && (
+        <div className="bento-card p-5 bg-white space-y-4">
+          <div className="flex items-center justify-between border-b-2 border-slate-100 pb-2">
+            <h3 className="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center gap-1.5 font-mono">
+              <Filter className="w-4 h-4 text-[#F97316]" /> Filter parameters
+            </h3>
+            <button 
+              onClick={() => {
+                setStartDate('');
+                setEndDate('');
+                setVehicleQuery('');
+                setCustomerQuery('');
+                setMaterialQuery('');
+                setTransporterQuery('');
+                setDriverQuery('');
+              }}
+              className="text-xs text-[#F97316] hover:text-orange-700 font-black uppercase tracking-wider font-mono transition-colors"
+            >
+              Reset Filters
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
+            {/* From Date */}
+            <div>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">From Date</label>
+              <input 
+                type="date" 
+                value={startDate}
+                onChange={e => setStartDate(e.target.value)}
+                className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+              />
+            </div>
+
+            {/* To Date */}
+            <div>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">To Date</label>
+              <input 
+                type="date" 
+                value={endDate}
+                onChange={e => setEndDate(e.target.value)}
+                className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+              />
+            </div>
+
+            {/* Vehicle Search */}
+            <div>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Vehicle Number</label>
+              <input 
+                type="text" 
+                placeholder="Search registration..."
+                value={vehicleQuery}
+                onChange={e => setVehicleQuery(e.target.value)}
+                className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none uppercase"
+              />
+            </div>
+
+            {/* Customer Search */}
+            <div>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Customer Company</label>
+              <input 
+                type="text" 
+                placeholder="Search company..."
+                value={customerQuery}
+                onChange={e => setCustomerQuery(e.target.value)}
+                className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
+            {/* Cargo Material */}
+            <div>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Cargo Material</label>
+              <input 
+                type="text" 
+                placeholder="Search material type..."
+                value={materialQuery}
+                onChange={e => setMaterialQuery(e.target.value)}
+                className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+              />
+            </div>
+
+            {/* Transporter */}
+            <div>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Transporter Agency</label>
+              <input 
+                type="text" 
+                placeholder="Search transporter..."
+                value={transporterQuery}
+                onChange={e => setTransporterQuery(e.target.value)}
+                className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+              />
+            </div>
+
+            {/* Driver */}
+            <div>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Driver Name</label>
+              <input 
+                type="text" 
+                placeholder="Search driver..."
+                value={driverQuery}
+                onChange={e => setDriverQuery(e.target.value)}
+                className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SUCCESS / ERROR NOTIFICATIONS */}
+      {successMsg && (
+        <div className="bg-emerald-50 border-2 border-slate-950 text-emerald-950 rounded-xl p-3.5 text-xs font-bold flex items-center gap-2 shadow-[2px_2px_0px_#000]">
+          <Check className="w-4.5 h-4.5 shrink-0 text-emerald-600" /> {successMsg}
+        </div>
+      )}
+      {errorMsg && (
+        <div className="bg-rose-50 border-2 border-slate-950 text-rose-950 rounded-xl p-3.5 text-xs font-bold flex items-center gap-2 shadow-[2px_2px_0px_#000]">
+          <ShieldAlert className="w-4.5 h-4.5 shrink-0 text-rose-600" /> {errorMsg}
+        </div>
+      )}
+
+      {/* CORE REPORTS TABLE */}
+      <div className="bento-card bg-white overflow-hidden">
+        
+        {/* Table Header Action Bar */}
+        <div className="bg-slate-100 px-5 py-3 border-b-2 border-slate-950 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <p className="text-xs text-slate-900 font-black uppercase font-mono tracking-wider">
+            {reportType === 'audit_logs' 
+              ? `AUDIT_LOG_RECORDS: ${auditLogs.length} events logged` 
+              : `MATCHING_TICKETS_FOUND: ${filteredTransactions.length} records`}
+          </p>
+
+          <div className="flex items-center gap-3 self-end sm:self-auto">
+            <button 
+              onClick={fetchLogs}
+              className="p-2 border-2 border-slate-950 bg-white rounded-lg text-slate-900 shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none hover:bg-slate-50 transition"
+              title="Sync list"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            </button>
+
+            {reportType !== 'audit_logs' && hasExportPrivilege() && (
+              <>
+                <button 
+                  onClick={() => handleExport('Excel')}
+                  className="px-3 py-1.5 bg-white border-2 border-slate-950 text-xs font-black text-slate-900 rounded-lg transition shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none flex items-center gap-1.5 hover:bg-slate-50"
+                >
+                  <Download className="w-3.5 h-3.5 text-emerald-600" /> Excel
+                </button>
+                <button 
+                  onClick={() => handleExport('PDF')}
+                  className="px-3 py-1.5 bg-white border-2 border-slate-950 text-xs font-black text-slate-900 rounded-lg transition shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none flex items-center gap-1.5 hover:bg-slate-50"
+                >
+                  <FileText className="w-3.5 h-3.5 text-rose-600" /> PDF
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="p-16 text-center text-slate-500 text-xs flex flex-col items-center justify-center gap-2 font-mono font-bold uppercase">
+            <RefreshCw className="w-6 h-6 animate-spin text-[#F97316]" />
+            Compiling report logs...
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            {reportType === 'audit_logs' ? (
+              /* ====================================================== */
+              /* AUDIT LOGS DISPLAY                                     */
+              /* ====================================================== */
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-slate-50 border-b-2 border-slate-950 font-black text-slate-900 uppercase font-mono text-[10px] tracking-wider">
+                  <tr>
+                    <th className="py-3 px-5">Timestamp (UTC)</th>
+                    <th className="py-3 px-5">Username</th>
+                    <th className="py-3 px-5">Role</th>
+                    <th className="py-3 px-5">Action Category</th>
+                    <th className="py-3 px-5">Module</th>
+                    <th className="py-3 px-5">Activity Details</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y-2 divide-slate-100 font-bold text-slate-900">
+                  {auditLogs.length === 0 ? (
+                    <tr><td colSpan={6} className="py-8 text-center text-slate-400 italic font-bold">No activity logs recorded.</td></tr>
+                  ) : (
+                    auditLogs.map((log) => (
+                      <tr key={log.id} className="hover:bg-slate-50">
+                        <td className="py-3 px-5 font-mono text-slate-500">{new Date(log.timestamp).toLocaleString()}</td>
+                        <td className="py-3 px-5 font-black text-slate-950">{log.username}</td>
+                        <td className="py-3 px-5">
+                          <span className="bg-slate-100 border border-slate-950 text-slate-900 px-2 py-0.5 rounded text-[10px] font-mono font-black uppercase">{log.role}</span>
+                        </td>
+                        <td className="py-3 px-5 text-slate-900 font-bold">{log.action}</td>
+                        <td className="py-3 px-5 text-slate-500 uppercase text-[10px] font-black tracking-wide font-mono">{log.module}</td>
+                        <td className="py-3 px-5 text-slate-600 truncate max-w-[300px]" title={log.details}>{log.details}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            ) : (
+              /* ====================================================== */
+              /* STANDARD TRANSACTION LOGS DISPLAY                      */
+              /* ====================================================== */
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-slate-50 border-b-2 border-slate-950 font-black text-slate-900 uppercase font-mono text-[10px] tracking-wider">
+                  <tr>
+                    <th className="py-3 px-5">Ticket No</th>
+                    <th className="py-3 px-5">Date/Time (In)</th>
+                    <th className="py-3 px-5">Vehicle</th>
+                    <th className="py-3 px-5">Process</th>
+                    <th className="py-3 px-5">Customer Company</th>
+                    <th className="py-3 px-5">Material Cargo</th>
+                    <th className="py-3 px-5 text-right">Gross (kg)</th>
+                    <th className="py-3 px-5 text-right">Tare/2nd (kg)</th>
+                    <th className="py-3 px-5 text-right">Net Load (kg)</th>
+                    <th className="py-3 px-5">Status</th>
+                    <th className="py-3 px-5 text-center">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y-2 divide-slate-100 font-bold text-slate-900">
+                  {filteredTransactions.length === 0 ? (
+                    <tr><td colSpan={11} className="py-8 text-center text-slate-400 italic font-bold">No matching weighment dockets found</td></tr>
+                  ) : (
+                    filteredTransactions.map((tx) => (
+                      <tr key={tx.id} className={`hover:bg-slate-50 ${tx.isCancelled ? 'bg-slate-100/60 opacity-60 line-through text-slate-400' : ''}`}>
+                        <td className="py-3.5 px-5 font-black font-mono text-slate-950">{tx.transactionNo}</td>
+                        <td className="py-3.5 px-5 font-mono text-slate-500">
+                          {new Date(tx.firstWeightTime).toLocaleDateString()} {new Date(tx.firstWeightTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </td>
+                        <td className="py-3.5 px-5 font-black font-mono text-slate-950">{tx.vehicleNumber}</td>
+                        <td className="py-3.5 px-5">
+                          <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase border-2 border-slate-950 shadow-[1px_1px_0px_#000] ${
+                            tx.processType === 'Single' ? 'bg-sky-100 text-sky-950' : 'bg-indigo-100 text-indigo-950'
+                          }`}>
+                            {tx.processType.toUpperCase()}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-5 text-slate-800 font-bold truncate max-w-[150px]" title={tx.customerName}>{tx.customerName}</td>
+                        <td className="py-3.5 px-5 text-slate-600 truncate max-w-[120px]" title={tx.materialName}>{tx.materialName}</td>
+                        
+                        {/* Weights columns */}
+                        <td className="py-3.5 px-5 font-mono text-right text-slate-950 font-bold">{tx.firstWeight.toLocaleString()}</td>
+                        <td className="py-3.5 px-5 font-mono text-right text-slate-500">
+                          {tx.processType === 'Standard' ? (tx.secondWeight ? tx.secondWeight.toLocaleString() : <span className="italic text-[10px] font-bold text-orange-600">Awaiting</span>) : <span className="text-slate-300 italic">-</span>}
+                        </td>
+                        <td className="py-3.5 px-5 font-mono text-right font-black text-slate-950 bg-slate-50 border-x border-slate-200">
+                          {tx.netWeight ? `${tx.netWeight.toLocaleString()} kg` : '0 kg'}
+                        </td>
+
+                        <td className="py-3.5 px-5">
+                          {tx.isCancelled ? (
+                            <span className="inline-flex items-center gap-1 text-[9px] font-black text-red-950 bg-red-100 border-2 border-slate-950 px-2 py-0.5 rounded-full">
+                              VOIDED
+                            </span>
+                          ) : (
+                            <span className={`inline-flex items-center gap-1 text-[9px] font-black rounded-full px-2 py-0.5 border-2 border-slate-950 ${
+                              tx.status === 'Completed' ? 'bg-emerald-100 text-emerald-950' : 'bg-amber-100 text-amber-950'
+                            }`}>
+                              {tx.status.toUpperCase()}
+                            </span>
+                          )}
+                        </td>
+
+                        {/* Action buttons */}
+                        <td className="py-3.5 px-5 text-center space-x-1.5">
+                          {tx.status === 'Completed' && !tx.isCancelled && (
+                            <button 
+                              onClick={() => onPrintTicket(tx)}
+                              className="p-1.5 text-slate-700 hover:text-blue-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors inline-flex items-center gap-1"
+                              title="Print Docket"
+                            >
+                              <Printer className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {!tx.isCancelled && hasDeletePrivilege() && (
+                            <button 
+                              onClick={() => triggerCancelDialog(tx)}
+                              className="p-1.5 text-slate-700 hover:text-red-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors inline-flex items-center gap-1"
+                              title="Void Docket"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {tx.isCancelled && (
+                            <span 
+                              className="cursor-help p-1.5 text-slate-600 hover:text-slate-950"
+                              title={`Void Reason: "${tx.cancelReason}"`}
+                            >
+                              <BadgeInfo className="w-4.5 h-4.5 inline text-[#F97316]" />
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            )}
+          </div>
+        )}
+
+      </div>
+
+      {/* TICKET VOID / CANCELLATION MODAL DIALOG */}
+      {cancellingTx && (
+        <div id="cancellation-dialog" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border-4 border-slate-950 shadow-[8px_8px_0px_#0F172A] w-full max-w-md overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
+            <div className="bg-slate-950 text-white px-5 py-4 border-b-4 border-slate-950">
+              <h3 className="font-black text-xs tracking-wider uppercase font-mono">Void Weighment Docket</h3>
+            </div>
+            <div className="p-5 space-y-4">
+              <p className="text-xs text-slate-600 font-bold leading-relaxed">
+                You are about to void docket <span className="font-black font-mono text-slate-950 bg-slate-100 px-1.5 py-0.5 rounded border border-slate-950">{cancellingTx.transactionNo}</span> for vehicle <span className="font-black text-slate-950">{cancellingTx.vehicleNumber}</span>. This is an audited event and requires a cancellation reason.
+              </p>
+              <div>
+                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Reason for Cancellation *</label>
+                <textarea
+                  rows={3}
+                  required
+                  placeholder="e.g. Wrong vehicle number entered, driver scale deviation..."
+                  value={cancelReason}
+                  onChange={e => setCancelReason(e.target.value)}
+                  className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-3 border-t-2 border-slate-100 pt-4">
+                <button 
+                  onClick={() => setCancellingTx(null)}
+                  className="px-4 py-2 border-2 border-slate-950 text-slate-900 text-xs font-black rounded-lg hover:bg-slate-100 transition-all shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none"
+                >
+                  Keep Active
+                </button>
+                <button 
+                  onClick={submitCancellation}
+                  className="px-5 py-2.5 bg-red-600 hover:bg-red-700 text-white border-2 border-slate-950 shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none text-xs font-black uppercase tracking-wider font-mono"
+                >
+                  Confirm Void
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+    </div>
+  );
+}

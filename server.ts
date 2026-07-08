@@ -1,0 +1,1060 @@
+import express, { Request, Response } from 'express';
+import path from 'path';
+import net from 'net';
+import { createServer as createViteServer } from 'vite';
+import { DB, hashPassword } from './server/db';
+import { WeighmentTransaction, Vehicle, User } from './src/types';
+
+// Initialize the database and load seed data
+DB.init();
+
+const app = express();
+const PORT = 3000;
+
+app.use(express.json());
+
+// Helper for audit logs
+const logSystemAction = (req: Request, action: string, module: string, details: string) => {
+  const username = (req.headers['x-user-name'] as string) || 'system';
+  const role = (req.headers['x-user-role'] as string) || 'System';
+  DB.logAction(username, role, action, module, details);
+};
+
+// ==========================================
+// 1. AUTHENTICATION APIs
+// ==========================================
+app.post('/api/auth/login', (req: Request, res: Response) => {
+  const { username, password } = req.body;
+  if (!username || !password) {
+    res.status(400).json({ error: 'Username and password are required' });
+    return;
+  }
+
+  const users = DB.getUsers();
+  const user = users.find(u => u.username.toLowerCase() === username.toLowerCase());
+
+  if (!user || user.status === 'Inactive') {
+    res.status(401).json({ error: 'Invalid username/password or inactive account' });
+    return;
+  }
+
+  const inputHash = hashPassword(password);
+  if (user.passwordHash !== inputHash) {
+    res.status(401).json({ error: 'Invalid username/password' });
+    return;
+  }
+
+  const roles = DB.getRoles();
+  const role = roles.find(r => r.id === user.roleId);
+
+  const cleanUser = {
+    id: user.id,
+    username: user.username,
+    roleId: user.roleId,
+    roleName: role ? role.name : 'Viewer',
+    privileges: role ? role.privileges : ['view_dashboard', 'view_reports']
+  };
+
+  DB.logAction(cleanUser.username, cleanUser.roleName, 'Login', 'Auth', 'User logged in successfully');
+  res.json({ user: cleanUser });
+});
+
+app.post('/api/auth/logout', (req: Request, res: Response) => {
+  const username = req.body.username || 'unknown';
+  const role = req.body.role || 'Unknown';
+  DB.logAction(username, role, 'Logout', 'Auth', 'User logged out');
+  res.json({ success: true });
+});
+
+// ==========================================
+// 2. VEHICLE MASTER CRUD
+// ==========================================
+app.get('/api/vehicles', (req: Request, res: Response) => {
+  res.json(DB.getVehicles());
+});
+
+app.post('/api/vehicles', (req: Request, res: Response) => {
+  const vehicles = DB.getVehicles();
+  const newVehicle: Vehicle = {
+    id: `v_${Date.now()}`,
+    ...req.body
+  };
+
+  // Validations
+  if (!newVehicle.vehicleNumber) {
+    res.status(400).json({ error: 'Vehicle number is required' });
+    return;
+  }
+
+  const isDuplicateNumber = vehicles.some(
+    v => v.vehicleNumber.toLowerCase() === newVehicle.vehicleNumber.toLowerCase()
+  );
+  if (isDuplicateNumber) {
+    res.status(400).json({ error: 'A vehicle with this registration number already exists.' });
+    return;
+  }
+
+  if (newVehicle.rfidTag) {
+    const isDuplicateRfid = vehicles.some(
+      v => v.rfidTag && v.rfidTag.toLowerCase() === newVehicle.rfidTag.toLowerCase()
+    );
+    if (isDuplicateRfid) {
+      res.status(400).json({ error: 'This RFID tag number is already assigned to another vehicle.' });
+      return;
+    }
+  }
+
+  vehicles.push(newVehicle);
+  DB.saveVehicles(vehicles);
+  logSystemAction(req, 'Create Vehicle', 'Master Data', `Added vehicle ${newVehicle.vehicleNumber}`);
+  res.json(newVehicle);
+});
+
+app.put('/api/vehicles/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const vehicles = DB.getVehicles();
+  const idx = vehicles.findIndex(v => v.id === id);
+
+  if (idx === -1) {
+    res.status(404).json({ error: 'Vehicle not found' });
+    return;
+  }
+
+  const updatedVehicle = { ...vehicles[idx], ...req.body };
+
+  // Duplicate checks excluding self
+  const isDuplicateNumber = vehicles.some(
+    v => v.id !== id && v.vehicleNumber.toLowerCase() === updatedVehicle.vehicleNumber.toLowerCase()
+  );
+  if (isDuplicateNumber) {
+    res.status(400).json({ error: 'Another vehicle with this registration number already exists.' });
+    return;
+  }
+
+  if (updatedVehicle.rfidTag) {
+    const isDuplicateRfid = vehicles.some(
+      v => v.id !== id && v.rfidTag && v.rfidTag.toLowerCase() === updatedVehicle.rfidTag.toLowerCase()
+    );
+    if (isDuplicateRfid) {
+      res.status(400).json({ error: 'Another vehicle is already using this RFID tag.' });
+      return;
+    }
+  }
+
+  vehicles[idx] = updatedVehicle;
+  DB.saveVehicles(vehicles);
+  logSystemAction(req, 'Update Vehicle', 'Master Data', `Updated vehicle ${updatedVehicle.vehicleNumber}`);
+  res.json(updatedVehicle);
+});
+
+app.delete('/api/vehicles/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  let vehicles = DB.getVehicles();
+  const vehicle = vehicles.find(v => v.id === id);
+
+  if (!vehicle) {
+    res.status(404).json({ error: 'Vehicle not found' });
+    return;
+  }
+
+  vehicles = vehicles.filter(v => v.id !== id);
+  DB.saveVehicles(vehicles);
+  logSystemAction(req, 'Delete Vehicle', 'Master Data', `Deleted vehicle ${vehicle.vehicleNumber}`);
+  res.json({ success: true });
+});
+
+// ==========================================
+// 3. CUSTOMER MASTER CRUD
+// ==========================================
+app.get('/api/customers', (req: Request, res: Response) => {
+  res.json(DB.getCustomers());
+});
+
+app.post('/api/customers', (req: Request, res: Response) => {
+  const customers = DB.getCustomers();
+  const newCustomer = { id: `c_${Date.now()}`, ...req.body };
+
+  if (!newCustomer.customerCode || !newCustomer.customerName) {
+    res.status(400).json({ error: 'Customer Code and Name are required' });
+    return;
+  }
+
+  if (customers.some(c => c.customerCode.toLowerCase() === newCustomer.customerCode.toLowerCase())) {
+    res.status(400).json({ error: 'Customer Code already exists' });
+    return;
+  }
+
+  customers.push(newCustomer);
+  DB.saveCustomers(customers);
+  logSystemAction(req, 'Create Customer', 'Master Data', `Added customer ${newCustomer.customerName}`);
+  res.json(newCustomer);
+});
+
+app.put('/api/customers/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const customers = DB.getCustomers();
+  const idx = customers.findIndex(c => c.id === id);
+
+  if (idx === -1) {
+    res.status(404).json({ error: 'Customer not found' });
+    return;
+  }
+
+  const updatedCustomer = { ...customers[idx], ...req.body };
+  if (customers.some(c => c.id !== id && c.customerCode.toLowerCase() === updatedCustomer.customerCode.toLowerCase())) {
+    res.status(400).json({ error: 'Customer Code already in use' });
+    return;
+  }
+
+  customers[idx] = updatedCustomer;
+  DB.saveCustomers(customers);
+  logSystemAction(req, 'Update Customer', 'Master Data', `Updated customer ${updatedCustomer.customerName}`);
+  res.json(updatedCustomer);
+});
+
+app.delete('/api/customers/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  let customers = DB.getCustomers();
+  const customer = customers.find(c => c.id === id);
+
+  if (!customer) {
+    res.status(404).json({ error: 'Customer not found' });
+    return;
+  }
+
+  customers = customers.filter(c => c.id !== id);
+  DB.saveCustomers(customers);
+  logSystemAction(req, 'Delete Customer', 'Master Data', `Deleted customer ${customer.customerName}`);
+  res.json({ success: true });
+});
+
+// ==========================================
+// 4. MATERIAL MASTER CRUD
+// ==========================================
+app.get('/api/materials', (req: Request, res: Response) => {
+  res.json(DB.getMaterials());
+});
+
+app.post('/api/materials', (req: Request, res: Response) => {
+  const materials = DB.getMaterials();
+  const newMaterial = { id: `m_${Date.now()}`, ...req.body };
+
+  if (!newMaterial.materialCode || !newMaterial.materialName) {
+    res.status(400).json({ error: 'Material Code and Name are required' });
+    return;
+  }
+
+  if (materials.some(m => m.materialCode.toLowerCase() === newMaterial.materialCode.toLowerCase())) {
+    res.status(400).json({ error: 'Material Code already exists' });
+    return;
+  }
+
+  materials.push(newMaterial);
+  DB.saveMaterials(materials);
+  logSystemAction(req, 'Create Material', 'Master Data', `Added material ${newMaterial.materialName}`);
+  res.json(newMaterial);
+});
+
+app.put('/api/materials/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const materials = DB.getMaterials();
+  const idx = materials.findIndex(m => m.id === id);
+
+  if (idx === -1) {
+    res.status(404).json({ error: 'Material not found' });
+    return;
+  }
+
+  const updatedMaterial = { ...materials[idx], ...req.body };
+  if (materials.some(m => m.id !== id && m.materialCode.toLowerCase() === updatedMaterial.materialCode.toLowerCase())) {
+    res.status(400).json({ error: 'Material Code already in use' });
+    return;
+  }
+
+  materials[idx] = updatedMaterial;
+  DB.saveMaterials(materials);
+  logSystemAction(req, 'Update Material', 'Master Data', `Updated material ${updatedMaterial.materialName}`);
+  res.json(updatedMaterial);
+});
+
+app.delete('/api/materials/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  let materials = DB.getMaterials();
+  const material = materials.find(m => m.id === id);
+
+  if (!material) {
+    res.status(404).json({ error: 'Material not found' });
+    return;
+  }
+
+  materials = materials.filter(m => m.id !== id);
+  DB.saveMaterials(materials);
+  logSystemAction(req, 'Delete Material', 'Master Data', `Deleted material ${material.materialName}`);
+  res.json({ success: true });
+});
+
+// ==========================================
+// 5. TRANSPORTER AND DRIVER CRUD
+// ==========================================
+app.get('/api/transporters', (req: Request, res: Response) => {
+  res.json(DB.getTransporters());
+});
+
+app.post('/api/transporters', (req: Request, res: Response) => {
+  const transporters = DB.getTransporters();
+  const newTransporter = { id: `t_${Date.now()}`, ...req.body };
+
+  if (!newTransporter.transporterCode || !newTransporter.transporterName) {
+    res.status(400).json({ error: 'Transporter Code and Name are required' });
+    return;
+  }
+
+  if (transporters.some(t => t.transporterCode.toLowerCase() === newTransporter.transporterCode.toLowerCase())) {
+    res.status(400).json({ error: 'Transporter Code already exists' });
+    return;
+  }
+
+  transporters.push(newTransporter);
+  DB.saveTransporters(transporters);
+  logSystemAction(req, 'Create Transporter', 'Master Data', `Added transporter ${newTransporter.transporterName}`);
+  res.json(newTransporter);
+});
+
+app.put('/api/transporters/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const transporters = DB.getTransporters();
+  const idx = transporters.findIndex(t => t.id === id);
+
+  if (idx === -1) {
+    res.status(404).json({ error: 'Transporter not found' });
+    return;
+  }
+
+  const updatedTransporter = { ...transporters[idx], ...req.body };
+  if (transporters.some(t => t.id !== id && t.transporterCode.toLowerCase() === updatedTransporter.transporterCode.toLowerCase())) {
+    res.status(400).json({ error: 'Transporter Code already in use' });
+    return;
+  }
+
+  transporters[idx] = updatedTransporter;
+  DB.saveTransporters(transporters);
+  logSystemAction(req, 'Update Transporter', 'Master Data', `Updated transporter ${updatedTransporter.transporterName}`);
+  res.json(updatedTransporter);
+});
+
+app.delete('/api/transporters/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  let transporters = DB.getTransporters();
+  const transporter = transporters.find(t => t.id === id);
+
+  if (!transporter) {
+    res.status(404).json({ error: 'Transporter not found' });
+    return;
+  }
+
+  transporters = transporters.filter(t => t.id !== id);
+  DB.saveTransporters(transporters);
+  logSystemAction(req, 'Delete Transporter', 'Master Data', `Deleted transporter ${transporter.transporterName}`);
+  res.json({ success: true });
+});
+
+// Driver CRUD
+app.get('/api/drivers', (req: Request, res: Response) => {
+  res.json(DB.getDrivers());
+});
+
+app.post('/api/drivers', (req: Request, res: Response) => {
+  const drivers = DB.getDrivers();
+  const newDriver = { id: `d_${Date.now()}`, ...req.body };
+
+  if (!newDriver.driverName || !newDriver.licenseNumber) {
+    res.status(400).json({ error: 'Driver Name and License Number are required' });
+    return;
+  }
+
+  if (drivers.some(d => d.licenseNumber.toLowerCase() === newDriver.licenseNumber.toLowerCase())) {
+    res.status(400).json({ error: 'License number already registered' });
+    return;
+  }
+
+  drivers.push(newDriver);
+  DB.saveDrivers(drivers);
+  logSystemAction(req, 'Create Driver', 'Master Data', `Added driver ${newDriver.driverName}`);
+  res.json(newDriver);
+});
+
+app.put('/api/drivers/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const drivers = DB.getDrivers();
+  // We allow either ID or license match
+  const idx = drivers.findIndex(d => d.id === id || d.licenseNumber === id);
+
+  if (idx === -1) {
+    res.status(404).json({ error: 'Driver not found' });
+    return;
+  }
+
+  const updatedDriver = { ...drivers[idx], ...req.body };
+  drivers[idx] = updatedDriver;
+  DB.saveDrivers(drivers);
+  logSystemAction(req, 'Update Driver', 'Master Data', `Updated driver ${updatedDriver.driverName}`);
+  res.json(updatedDriver);
+});
+
+app.delete('/api/drivers/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  let drivers = DB.getDrivers();
+  const driver = drivers.find(d => d.id === id || d.licenseNumber === id);
+
+  if (!driver) {
+    res.status(404).json({ error: 'Driver not found' });
+    return;
+  }
+
+  drivers = drivers.filter(d => d.id !== id && d.licenseNumber !== id);
+  DB.saveDrivers(drivers);
+  logSystemAction(req, 'Delete Driver', 'Master Data', `Deleted driver ${driver.driverName}`);
+  res.json({ success: true });
+});
+
+// ==========================================
+// 6. RFID LOOKUP ENGINE
+// ==========================================
+app.get('/api/rfid/lookup/:tag', (req: Request, res: Response) => {
+  const { tag } = req.params;
+  const vehicles = DB.getVehicles();
+  const vehicle = vehicles.find(v => v.rfidTag && v.rfidTag.toLowerCase() === tag.trim().toLowerCase());
+
+  if (!vehicle) {
+    res.status(404).json({ warning: `RFID tag "${tag}" is not registered to any vehicle.` });
+    return;
+  }
+
+  if (vehicle.status === 'Inactive') {
+    res.status(400).json({ warning: `Vehicle registered to Tag "${tag}" is currently INACTIVE.` });
+    return;
+  }
+
+  // Load defaults if present
+  const customers = DB.getCustomers();
+  const materials = DB.getMaterials();
+  const transporters = DB.getTransporters();
+  const drivers = DB.getDrivers();
+
+  const customer = customers.find(c => c.id === vehicle.defaultCustomerId);
+  const material = materials.find(m => m.id === vehicle.defaultMaterialId);
+  const transporter = transporters.find(t => t.id === vehicle.defaultTransporterId);
+  const driver = drivers.find(d => d.id === vehicle.defaultDriverId || d.driverName === vehicle.defaultDriverId);
+
+  res.json({
+    vehicleNumber: vehicle.vehicleNumber,
+    rfidTag: vehicle.rfidTag,
+    tareWeight: vehicle.tareWeight,
+    customerName: customer ? customer.customerName : '',
+    materialName: material ? material.materialName : '',
+    transporterName: transporter ? transporter.transporterName : '',
+    driverName: driver ? driver.driverName : '',
+    vehicleType: vehicle.vehicleType
+  });
+});
+
+// ==========================================
+// 7. WEIGHMENT TRANSACTIONS & PENDING VEHICLES
+// ==========================================
+app.get('/api/transactions', (req: Request, res: Response) => {
+  res.json(DB.getTransactions());
+});
+
+app.post('/api/transactions', (req: Request, res: Response) => {
+  const txs = DB.getTransactions();
+  const { 
+    id, // Passed in for second weight standard transactions
+    vehicleNumber, rfidTag, customerName, materialName, transporterName, 
+    driverName, processType, capturedWeight, remarks, entryImagePath, exitImagePath 
+  } = req.body;
+
+  if (!vehicleNumber || !processType || capturedWeight === undefined || capturedWeight <= 0) {
+    res.status(400).json({ error: 'Vehicle number, process type, and a positive weighing value are required.' });
+    return;
+  }
+
+  if (processType !== 'Single' && processType !== 'Standard') {
+    res.status(400).json({ error: 'Invalid process type. Only "Single" and "Standard" processes are allowed.' });
+    return;
+  }
+
+  const operatorName = (req.headers['x-user-name'] as string) || 'operator';
+
+  // --- SECOND WEIGHT OF STANDARD PROCESS ---
+  if (processType === 'Standard' && id) {
+    const existingIdx = txs.findIndex(t => t.id === id && t.status === 'Pending');
+    if (existingIdx === -1) {
+      res.status(404).json({ error: 'Pending standard transaction not found or already completed.' });
+      return;
+    }
+
+    const firstWeightVal = txs[existingIdx].firstWeight;
+    const secondWeightVal = Number(capturedWeight);
+    const netWeightVal = Math.abs(firstWeightVal - secondWeightVal);
+
+    const completedTx: WeighmentTransaction = {
+      ...txs[existingIdx],
+      secondWeight: secondWeightVal,
+      netWeight: netWeightVal,
+      secondWeightTime: new Date().toISOString(),
+      status: 'Completed',
+      remarks: remarks || txs[existingIdx].remarks,
+      exitImagePath: exitImagePath || `/assets/mocks/cctv_exit_${Math.floor(Math.random() * 3) + 1}.jpg`
+    };
+
+    txs[existingIdx] = completedTx;
+    DB.saveTransactions(txs);
+
+    DB.logAction(operatorName, 'Operator', 'Capture Second Weight', 'Weighment', 
+      `Completed standard weighment ticket ${completedTx.transactionNo} for vehicle ${completedTx.vehicleNumber}. Net: ${netWeightVal} kg.`
+    );
+
+    res.json(completedTx);
+    return;
+  }
+
+  // --- NEW TRANSACTION (Single or Standard First Weight) ---
+  const today = new Date().toISOString().slice(0,10).replace(/-/g,'');
+  const countToday = txs.filter(t => t.transactionNo.startsWith(`WB-${today}`)).length + 1;
+  const transactionNo = `WB-${today}-${String(countToday).padStart(3, '0')}`;
+
+  if (processType === 'Single') {
+    // Single process: capture one weight, calculate net based on stored tare weight in Master data (if available)
+    const vehicles = DB.getVehicles();
+    const vehicleMaster = vehicles.find(v => v.vehicleNumber.toLowerCase() === vehicleNumber.toLowerCase());
+    const tare = vehicleMaster ? vehicleMaster.tareWeight : 0;
+    
+    // Net weight must be positive
+    const netWeightVal = capturedWeight > tare ? capturedWeight - tare : capturedWeight;
+
+    const newTx: WeighmentTransaction = {
+      id: `tx_${Date.now()}`,
+      transactionNo,
+      vehicleNumber,
+      rfidTag,
+      customerName: customerName || '',
+      materialName: materialName || '',
+      transporterName: transporterName || '',
+      driverName: driverName || '',
+      processType: 'Single',
+      firstWeight: capturedWeight, // Storing the captured single weight as firstWeight
+      netWeight: netWeightVal,
+      firstWeightTime: new Date().toISOString(),
+      status: 'Completed',
+      operatorName,
+      remarks,
+      entryImagePath: entryImagePath || `/assets/mocks/cctv_entry_${Math.floor(Math.random() * 3) + 1}.jpg`
+    };
+
+    txs.push(newTx);
+    DB.saveTransactions(txs);
+
+    DB.logAction(operatorName, 'Operator', 'Create Single Weighment', 'Weighment', 
+      `Saved complete single weighment ticket ${transactionNo} for ${vehicleNumber}. Net: ${netWeightVal} kg.`
+    );
+
+    res.json(newTx);
+  } else {
+    // Standard process - First Weight (goes to pending list)
+    const newTx: WeighmentTransaction = {
+      id: `tx_${Date.now()}`,
+      transactionNo,
+      vehicleNumber,
+      rfidTag,
+      customerName: customerName || '',
+      materialName: materialName || '',
+      transporterName: transporterName || '',
+      driverName: driverName || '',
+      processType: 'Standard',
+      firstWeight: capturedWeight,
+      netWeight: 0,
+      firstWeightTime: new Date().toISOString(),
+      status: 'Pending',
+      operatorName,
+      remarks,
+      entryImagePath: entryImagePath || `/assets/mocks/cctv_entry_${Math.floor(Math.random() * 3) + 1}.jpg`
+    };
+
+    txs.push(newTx);
+    DB.saveTransactions(txs);
+
+    DB.logAction(operatorName, 'Operator', 'Create Pending Weighment', 'Weighment', 
+      `Saved first standard weighment ticket ${transactionNo} for vehicle ${vehicleNumber}. Weight: ${capturedWeight} kg. Added to pending list.`
+    );
+
+    res.json(newTx);
+  }
+});
+
+app.put('/api/transactions/:id/cancel', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { reason } = req.body;
+  if (!reason) {
+    res.status(400).json({ error: 'Cancellation reason is required.' });
+    return;
+  }
+
+  const txs = DB.getTransactions();
+  const idx = txs.findIndex(t => t.id === id);
+
+  if (idx === -1) {
+    res.status(404).json({ error: 'Transaction not found' });
+    return;
+  }
+
+  const operatorName = (req.headers['x-user-name'] as string) || 'operator';
+
+  txs[idx].isCancelled = true;
+  txs[idx].cancelReason = reason;
+  txs[idx].status = 'Completed'; // Remove from pending if it was pending
+  
+  DB.saveTransactions(txs);
+  DB.logAction(operatorName, 'Operator/Supervisor', 'Cancel Weighment', 'Weighment', 
+    `Cancelled transaction ticket ${txs[idx].transactionNo} for vehicle ${txs[idx].vehicleNumber}. Reason: ${reason}`
+  );
+
+  res.json(txs[idx]);
+});
+
+// GET Pending Vehicles
+app.get('/api/transactions/pending', (req: Request, res: Response) => {
+  const txs = DB.getTransactions();
+  res.json(txs.filter(t => t.status === 'Pending' && !t.isCancelled));
+});
+
+// ==========================================
+// 8. CONTROLLER SETTINGS AND TEST
+// ==========================================
+app.get('/api/controller-settings', (req: Request, res: Response) => {
+  res.json(DB.getControllerSettings());
+});
+
+app.post('/api/controller-settings', (req: Request, res: Response) => {
+  const settings = req.body;
+  DB.saveControllerSettings(settings);
+  logSystemAction(req, 'Update Controller Settings', 'Settings', `Updated TCP/IP settings to IP: ${settings.ipAddress}`);
+  
+  // Restart the background TCP stream listener with the updated credentials
+  try {
+    startControllerTCPBackgroundClient();
+  } catch (err) {
+    console.error('Failed to start TCP background stream:', err);
+  }
+
+  res.json(settings);
+});
+
+app.post('/api/controller-settings/test', (req: Request, res: Response) => {
+  const { ipAddress, portNumber } = req.body;
+  const port = Number(portNumber) || 3002;
+  
+  let socket: net.Socket | null = null;
+  let finished = false;
+
+  const done = (success: boolean, message: string, weight?: number, rawData?: string) => {
+    if (finished) return;
+    finished = true;
+    if (socket) {
+      socket.destroy();
+    }
+    
+    // Update current active weight in simulation if the test succeeded
+    if (success && weight !== undefined) {
+      currentMockScaleWeight = weight;
+    }
+
+    res.json({ success, message, weight, rawData });
+  };
+
+  try {
+    socket = new net.Socket();
+    
+    // Set 2500ms timeout for connection attempt or response
+    socket.setTimeout(2500);
+
+    socket.connect(port, ipAddress, () => {
+      // Successfully connected! Now waiting for weighing controller stream data...
+    });
+
+    socket.on('data', (data: Buffer) => {
+      const rawStr = data.toString('utf8');
+      
+      // Parse weight in kg from data like "  21210"
+      const cleaned = rawStr.trim();
+      const matched = cleaned.match(/-?\d+/);
+      
+      if (matched) {
+        const weight = parseInt(matched[0], 10);
+        done(
+          true,
+          `Connected to weighing controller successfully at ${ipAddress}:${port}. Captured Weight: ${weight.toLocaleString()} kg.`,
+          weight,
+          rawStr
+        );
+      } else {
+        done(
+          true,
+          `Connected to weighing controller successfully at ${ipAddress}:${port}, but payload format is unrecognized. Raw: "${rawStr}"`,
+          0,
+          rawStr
+        );
+      }
+    });
+
+    const isPrivateIP = ipAddress.startsWith('192.168.') || ipAddress.startsWith('10.') || ipAddress.startsWith('172.');
+
+    socket.on('error', (err: any) => {
+      if (isPrivateIP) {
+        done(
+          false,
+          `Connection to ${ipAddress}:${port} failed. Since this application is currently running in a Cloud Sandbox, it cannot access your local private network IP directly. To connect to your physical scale, please download this project as a ZIP and run it locally on your machine (same network). For cloud testing, use the simulator sliders.`
+        );
+      } else {
+        done(
+          false,
+          `Failed to connect to weighing controller at ${ipAddress}:${port}. Details: ${err?.message || 'Socket Error'}`
+        );
+      }
+    });
+
+    socket.on('timeout', () => {
+      if (isPrivateIP) {
+        done(
+          false,
+          `Connection timeout to ${ipAddress}:${port}. Since this application is currently running in a Cloud Sandbox, it cannot access your local private network IP directly. To connect to your physical scale, please download this project as a ZIP and run it locally on your machine (same network). For cloud testing, use the simulator sliders.`
+        );
+      } else {
+        done(
+          false,
+          `Connection timeout while trying to reach weighing controller at ${ipAddress}:${port}.`
+        );
+      }
+    });
+
+  } catch (err: any) {
+    done(
+      false,
+      `Failed to initiate socket connection: ${err?.message || err}`
+    );
+  }
+});
+
+// LIVE SIMULATED OR BACKGROUND-FETCHED WEIGHT STREAM
+let currentMockScaleWeight = 0;
+let lastRawDataPacket = '  0';
+let activeControllerSocket: net.Socket | null = null;
+let reconnectTimeout: NodeJS.Timeout | null = null;
+let isSocketActive = false;
+
+export function startControllerTCPBackgroundClient() {
+  // Clear any existing connection socket or reconnect timeout
+  if (activeControllerSocket) {
+    try {
+      activeControllerSocket.destroy();
+    } catch (e) {
+      // ignore
+    }
+    activeControllerSocket = null;
+  }
+  if (reconnectTimeout) {
+    clearTimeout(reconnectTimeout);
+    reconnectTimeout = null;
+  }
+
+  const settings = DB.getControllerSettings();
+  if (!settings || settings.connectionType !== 'TCP/IP') {
+    isSocketActive = false;
+    return;
+  }
+
+  const ipAddress = settings.ipAddress;
+  const port = Number(settings.portNumber) || 3002;
+
+  const socket = new net.Socket();
+  activeControllerSocket = socket;
+
+  // Set timeout for connection establishment
+  socket.setTimeout(2500);
+
+  socket.connect(port, ipAddress, () => {
+    // Clear connection timeout once connected
+    socket.setTimeout(0);
+    isSocketActive = true;
+    console.log(`[TCP BG] Connected to physical weighing controller at ${ipAddress}:${port}`);
+  });
+
+  socket.on('data', (data: Buffer) => {
+    isSocketActive = true;
+    const rawStr = data.toString('utf8');
+    lastRawDataPacket = rawStr;
+
+    // Parse weight from data like "  21210"
+    const cleaned = rawStr.trim();
+    const matched = cleaned.match(/-?\d+/);
+    if (matched) {
+      const weight = parseInt(matched[0], 10);
+      currentMockScaleWeight = weight;
+    }
+  });
+
+  const handleDisconnect = () => {
+    if (activeControllerSocket !== socket) return; // Prevent multiple overlapping triggers
+    
+    isSocketActive = false;
+    try {
+      socket.destroy();
+    } catch (e) {
+      // ignore
+    }
+    
+    if (activeControllerSocket === socket) {
+      activeControllerSocket = null;
+    }
+
+    if (!reconnectTimeout) {
+      reconnectTimeout = setTimeout(() => {
+        startControllerTCPBackgroundClient();
+      }, 30000); // Check quietly every 30 seconds rather than spamming
+    }
+  };
+
+  socket.on('error', () => {
+    handleDisconnect();
+  });
+
+  socket.on('timeout', () => {
+    handleDisconnect();
+  });
+
+  socket.on('close', () => {
+    handleDisconnect();
+  });
+}
+
+app.get('/api/controller/weight', (req: Request, res: Response) => {
+  const queryTarget = req.query.targetWeight;
+  
+  // Only synchronize target weight with the server state if we do NOT have an active physical scale connection
+  if (!isSocketActive && queryTarget !== undefined) {
+    const targetVal = Number(queryTarget);
+    if (targetVal >= 0 && targetVal !== currentMockScaleWeight) {
+      currentMockScaleWeight = targetVal;
+      lastRawDataPacket = `  ${currentMockScaleWeight}`;
+    }
+  }
+
+  res.json({ 
+    weight: currentMockScaleWeight, 
+    rawData: lastRawDataPacket,
+    isSocketActive 
+  });
+});
+
+app.post('/api/controller/set-mock-weight', (req: Request, res: Response) => {
+  const { weight } = req.body;
+  
+  if (isSocketActive) {
+    res.json({ 
+      success: false, 
+      message: 'Physical weighing scale is connected and streaming data. Mock weight adjustment is disabled.',
+      weight: currentMockScaleWeight, 
+      rawData: lastRawDataPacket,
+      isSocketActive 
+    });
+    return;
+  }
+
+  currentMockScaleWeight = Number(weight) || 0;
+  lastRawDataPacket = `  ${currentMockScaleWeight}`;
+  res.json({ 
+    success: true, 
+    weight: currentMockScaleWeight, 
+    rawData: lastRawDataPacket,
+    isSocketActive 
+  });
+});
+
+// ==========================================
+// 9. SYSTEM SETTINGS
+// ==========================================
+app.get('/api/system-settings', (req: Request, res: Response) => {
+  res.json(DB.getSystemSettings());
+});
+
+app.post('/api/system-settings', (req: Request, res: Response) => {
+  const settings = req.body;
+  DB.saveSystemSettings(settings);
+  logSystemAction(req, 'Update System Settings', 'Settings', `Updated Company to ${settings.companyName}`);
+  res.json(settings);
+});
+
+// ==========================================
+// 10. USER AND ROLE MANAGEMENT
+// ==========================================
+app.get('/api/users', (req: Request, res: Response) => {
+  const users = DB.getUsers().map(u => ({
+    id: u.id,
+    username: u.username,
+    roleId: u.roleId,
+    status: u.status,
+    createdAt: u.createdAt
+  }));
+  res.json(users);
+});
+
+app.post('/api/users', (req: Request, res: Response) => {
+  const users = DB.getUsers();
+  const { username, password, roleId, status } = req.body;
+
+  if (!username || !password || !roleId) {
+    res.status(400).json({ error: 'Username, password and role are required' });
+    return;
+  }
+
+  if (users.some(u => u.username.toLowerCase() === username.toLowerCase())) {
+    res.status(400).json({ error: 'Username is already taken' });
+    return;
+  }
+
+  const newUser = {
+    id: `u_${Date.now()}`,
+    username,
+    roleId,
+    status: status || 'Active',
+    createdAt: new Date().toISOString(),
+    passwordHash: hashPassword(password)
+  };
+
+  users.push(newUser);
+  DB.saveUsers(users);
+  logSystemAction(req, 'Create User', 'Security', `Created user account: ${username}`);
+  res.json({
+    id: newUser.id,
+    username: newUser.username,
+    roleId: newUser.roleId,
+    status: newUser.status,
+    createdAt: newUser.createdAt
+  });
+});
+
+app.put('/api/users/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const users = DB.getUsers();
+  const idx = users.findIndex(u => u.id === id);
+
+  if (idx === -1) {
+    res.status(404).json({ error: 'User not found' });
+    return;
+  }
+
+  const { password, roleId, status } = req.body;
+  const updatedUser = { ...users[idx] };
+
+  if (roleId) updatedUser.roleId = roleId;
+  if (status) updatedUser.status = status;
+  if (password) updatedUser.passwordHash = hashPassword(password);
+
+  users[idx] = updatedUser;
+  DB.saveUsers(users);
+  logSystemAction(req, 'Update User', 'Security', `Modified user profile for: ${updatedUser.username}`);
+  res.json({
+    id: updatedUser.id,
+    username: updatedUser.username,
+    roleId: updatedUser.roleId,
+    status: updatedUser.status,
+    createdAt: updatedUser.createdAt
+  });
+});
+
+app.delete('/api/users/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  let users = DB.getUsers();
+  const user = users.find(u => u.id === id);
+
+  if (!user) {
+    res.status(404).json({ error: 'User not found' });
+    return;
+  }
+
+  if (user.username === 'admin') {
+    res.status(400).json({ error: 'The system administrator account cannot be deleted.' });
+    return;
+  }
+
+  users = users.filter(u => u.id !== id);
+  DB.saveUsers(users);
+  logSystemAction(req, 'Delete User', 'Security', `Removed user account: ${user.username}`);
+  res.json({ success: true });
+});
+
+// GET ROLES
+app.get('/api/roles', (req: Request, res: Response) => {
+  res.json(DB.getRoles());
+});
+
+// PUT ROLES (Updating privileges of a role)
+app.put('/api/roles/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const roles = DB.getRoles();
+  const idx = roles.findIndex(r => r.id === id);
+
+  if (idx === -1) {
+    res.status(404).json({ error: 'Role not found' });
+    return;
+  }
+
+  const { privileges } = req.body;
+  if (!Array.isArray(privileges)) {
+    res.status(400).json({ error: 'Privileges must be an array' });
+    return;
+  }
+
+  roles[idx].privileges = privileges;
+  DB.saveRoles(roles);
+  logSystemAction(req, 'Assign Privileges', 'Security', `Updated privileges for role: ${roles[idx].name}`);
+  res.json(roles[idx]);
+});
+
+// ==========================================
+// 11. AUDIT LOGS API
+// ==========================================
+app.get('/api/audit-logs', (req: Request, res: Response) => {
+  res.json(DB.getAuditLogs());
+});
+
+// ==========================================
+// VITE INTEGRATION FOR ASSETS AND SPA Route Fallback
+// ==========================================
+async function startServer() {
+  // Start the background TCP socket reader for active weighing controllers
+  try {
+    startControllerTCPBackgroundClient();
+  } catch (err) {
+    console.error('Failed to initiate TCP stream client on server boot:', err);
+  }
+
+  if (process.env.NODE_ENV !== "production") {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa",
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.join(process.cwd(), 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`Weighbridge Management Server running at http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer();

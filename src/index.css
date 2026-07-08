@@ -1,0 +1,92 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;700&family=Space+Grotesk:wght@500;700&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-display: "Space Grotesk", sans-serif;
+  --color-safety: #f97316;
+  --color-industrial-dark: #0f172a;
+}
+
+@utility bento-card {
+  background: white;
+  border: 2px solid #0f172a;
+  border-radius: 12px;
+  box-shadow: 4px 4px 0px #0f172a;
+  overflow: hidden;
+  transition: all 0.2s ease-in-out;
+}
+
+@utility bento-card-dark {
+  background: #0f172a;
+  border: 2px solid #0f172a;
+  border-radius: 12px;
+  box-shadow: 4px 4px 0px #0f172a;
+  overflow: hidden;
+  color: white;
+}
+
+@utility bento-btn-primary {
+  background-color: #f97316;
+  color: white;
+  font-weight: 700;
+  border: 2px solid #0f172a;
+  border-radius: 8px;
+  box-shadow: 3px 3px 0px #0f172a;
+  transition: all 0.1s ease;
+  cursor: pointer;
+
+  &:active {
+    transform: translate(2px, 2px);
+    box-shadow: 0px 0px 0px #0f172a;
+  }
+}
+
+@utility bento-btn-secondary {
+  background-color: white;
+  color: #0f172a;
+  font-weight: 700;
+  border: 2px solid #0f172a;
+  border-radius: 8px;
+  box-shadow: 3px 3px 0px #0f172a;
+  transition: all 0.1s ease;
+  cursor: pointer;
+
+  &:active {
+    transform: translate(2px, 2px);
+    box-shadow: 0px 0px 0px #0f172a;
+  }
+}
+
+@utility bento-btn-dark {
+  background-color: #0f172a;
+  color: white;
+  font-weight: 700;
+  border: 2px solid #0f172a;
+  border-radius: 8px;
+  box-shadow: 3px 3px 0px #0f172a;
+  transition: all 0.1s ease;
+  cursor: pointer;
+
+  &:active {
+    transform: translate(2px, 2px);
+    box-shadow: 0px 0px 0px #0f172a;
+  }
+}
+
+@utility bento-input {
+  border: 2px solid #0f172a;
+  border-radius: 6px;
+  background-color: white;
+  padding: 8px 12px;
+  font-weight: 600;
+  color: #0f172a;
+  transition: all 0.15s ease-in-out;
+
+  &:focus {
+    outline: none;
+    box-shadow: 0 0 0 2px #f97316;
+    background-color: white;
+  }
+}

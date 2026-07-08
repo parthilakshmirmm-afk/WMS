@@ -1,0 +1,136 @@
+export type UserRole = 'Admin' | 'Supervisor' | 'Operator' | 'Viewer';
+
+export interface Privilege {
+  id: string; // e.g., 'view_dashboard'
+  name: string;
+  description: string;
+}
+
+export interface Role {
+  id: string;
+  name: UserRole;
+  description: string;
+  privileges: string[]; // List of privilege IDs
+}
+
+export interface User {
+  id: string;
+  username: string;
+  roleId: string;
+  status: 'Active' | 'Inactive';
+  createdAt: string;
+}
+
+export interface Vehicle {
+  id: string;
+  vehicleNumber: string;
+  rfidTag: string;
+  vehicleType: string;
+  tareWeight: number;
+  defaultCustomerId?: string;
+  defaultMaterialId?: string;
+  defaultTransporterId?: string;
+  defaultDriverId?: string;
+  status: 'Active' | 'Inactive';
+}
+
+export interface Customer {
+  id: string;
+  customerCode: string;
+  customerName: string;
+  address: string;
+  contactPerson: string;
+  phone: string;
+  email: string;
+  status: 'Active' | 'Inactive';
+}
+
+export interface Material {
+  id: string;
+  materialCode: string;
+  materialName: string;
+  unit: string;
+  description: string;
+  status: 'Active' | 'Inactive';
+}
+
+export interface Transporter {
+  id: string;
+  transporterCode: string;
+  transporterName: string;
+  phone: string;
+  email: string;
+  status: 'Active' | 'Inactive';
+}
+
+export interface Driver {
+  id: string;
+  driverName: string;
+  mobileNumber: string;
+  licenseNumber: string;
+  transporterName: string;
+  status: 'Active' | 'Inactive';
+}
+
+export interface WeighmentTransaction {
+  id: string;
+  transactionNo: string;
+  vehicleNumber: string;
+  rfidTag?: string;
+  customerName: string;
+  materialName: string;
+  transporterName: string;
+  driverName: string;
+  processType: 'Single' | 'Standard';
+  firstWeight: number;
+  secondWeight?: number;
+  netWeight: number;
+  firstWeightTime: string;
+  secondWeightTime?: string;
+  status: 'Pending' | 'Completed';
+  operatorName: string;
+  remarks?: string;
+  entryImagePath?: string;
+  exitImagePath?: string;
+  isCancelled?: boolean;
+  cancelReason?: string;
+}
+
+export interface WeighingControllerSettings {
+  ipAddress: string;
+  portNumber: number;
+  connectionType: 'TCP/IP' | 'Serial' | 'USB';
+  timeout: number;
+  status: 'Connected' | 'Disconnected' | 'Connecting';
+}
+
+export interface SystemSettings {
+  companyName: string;
+  weighbridgeName: string;
+}
+
+export interface AuditLog {
+  id: string;
+  timestamp: string;
+  username: string;
+  role: string;
+  action: string;
+  module: string;
+  details: string;
+}
+
+export const ALL_PRIVILEGES: Privilege[] = [
+  { id: 'view_dashboard', name: 'View Dashboard', description: 'Can view the main metrics and system status dashboard' },
+  { id: 'manage_vehicles', name: 'Manage Vehicles', description: 'Can add, edit, or delete vehicles in the master data' },
+  { id: 'manage_customers', name: 'Manage Customers', description: 'Can add, edit, or delete customers in the master data' },
+  { id: 'manage_materials', name: 'Manage Materials', description: 'Can add, edit, or delete materials in the master data' },
+  { id: 'manage_transporters', name: 'Manage Transporters', description: 'Can add, edit, or delete transporters' },
+  { id: 'manage_drivers', name: 'Manage Drivers', description: 'Can add, edit, or delete drivers' },
+  { id: 'create_transaction', name: 'Create Weighment', description: 'Can perform weighing operations and save tickets' },
+  { id: 'edit_transaction', name: 'Edit Weighment', description: 'Can edit active or pending weighment transactions' },
+  { id: 'delete_transaction', name: 'Delete Weighment', description: 'Can cancel or delete completed/pending weighments' },
+  { id: 'view_reports', name: 'View Reports', description: 'Can view transaction and operational reports' },
+  { id: 'export_reports', name: 'Export Reports', description: 'Can export report tables to Excel/PDF' },
+  { id: 'change_settings', name: 'Change Settings', description: 'Can modify weighing controller settings or company details' },
+  { id: 'manage_users', name: 'Manage Users', description: 'Can view, create, edit, or disable user accounts and assign roles' },
+];
