@@ -1,9 +1,11 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import sqlite3 from 'sqlite3';
+import mysql from 'mysql2/promise';
 import { 
   User, Role, Vehicle, Customer, Material, Transporter, Driver, 
-  WeighmentTransaction, WeighingControllerSettings, SystemSettings, AuditLog, UserRole
+  WeighmentTransaction, WeighingControllerSettings, SystemSettings, AuditLog
 } from '../src/types';
 
 const DATA_DIR = path.join(process.cwd(), 'data');
@@ -14,7 +16,7 @@ export function hashPassword(password: string): string {
   return crypto.createHash('sha256').update(password + PASSWORD_SALT).digest('hex');
 }
 
-// Ensure database directory exists
+// Ensure data directory exists
 if (!fs.existsSync(DATA_DIR)) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
 }
@@ -136,8 +138,8 @@ const DEFAULT_STATE: DBState = {
       transporterName: 'National Goods Transport',
       driverName: 'Mohammad Ali',
       processType: 'Single',
-      firstWeight: 32400, // Loaded weight
-      netWeight: 21200, // Net weight based on stored tare (32400 - 11200)
+      firstWeight: 32400,
+      netWeight: 21200,
       firstWeightTime: '2026-07-06T11:45:00.000Z',
       status: 'Completed',
       operatorName: 'operator',
@@ -172,7 +174,14 @@ const DEFAULT_STATE: DBState = {
   },
   system_settings: {
     companyName: 'Apex Cement & Minerals Corp',
-    weighbridgeName: 'Weighbridge Gate No. 1'
+    weighbridgeName: 'Weighbridge Gate No. 1',
+    ticketTitle: 'Weighment Certificate',
+    ticketFooter: 'This is a computer-generated weighment certificate securely verified via cryptographic token tags. Please drive safely.',
+    showRfid: true,
+    showDriver: true,
+    showTransporter: true,
+    showCctv: true,
+    accentColor: 'orange'
   },
   audit_logs: [
     { id: 'log_1', timestamp: '2026-07-06T09:00:00.000Z', username: 'admin', role: 'Admin', action: 'System Init', module: 'System', details: 'Weighbridge Database Initialized successfully.' },
@@ -181,156 +190,659 @@ const DEFAULT_STATE: DBState = {
   ]
 };
 
-// JSON database file paths
-const getFilePath = (table: string) => path.join(DATA_DIR, `${table}.json`);
+// In-Memory state mirroring SQL tables
+let cachedState: DBState = JSON.parse(JSON.stringify(DEFAULT_STATE));
+
+// SQL persistence engine config
+const isMySQL = process.env.DATABASE_TYPE === 'mysql';
+let sqliteDB: sqlite3.Database | null = null;
+let mysqlPool: any = null;
 
 export class DB {
-  private static loadTable<T>(table: keyof DBState, defaultValue: T): T {
-    const file = getFilePath(table);
-    if (!fs.existsSync(file)) {
-      this.saveTable(table, defaultValue);
-      return defaultValue;
-    }
-    try {
-      const data = fs.readFileSync(file, 'utf8');
-      return JSON.parse(data);
-    } catch (e) {
-      console.error(`Error reading database table: ${table}. Resetting to default.`, e);
-      this.saveTable(table, defaultValue);
-      return defaultValue;
-    }
-  }
-
-  private static saveTable<T>(table: keyof DBState, data: T): void {
-    const file = getFilePath(table);
-    fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
-  }
-
-  // --- Initialize Database ---
+  // --- Initialize SQL DB Engine ---
   public static init(): void {
-    console.log('Initializing JSON Database...');
-    this.loadTable('roles', DEFAULT_STATE.roles);
-    this.loadTable('users', DEFAULT_STATE.users);
-    this.loadTable('vehicles', DEFAULT_STATE.vehicles);
-    this.loadTable('customers', DEFAULT_STATE.customers);
-    this.loadTable('materials', DEFAULT_STATE.materials);
-    this.loadTable('transporters', DEFAULT_STATE.transporters);
-    this.loadTable('drivers', DEFAULT_STATE.drivers);
-    this.loadTable('weighment_transactions', DEFAULT_STATE.weighment_transactions);
-    this.loadTable('weighing_controller_settings', DEFAULT_STATE.weighing_controller_settings);
-    this.loadTable('system_settings', DEFAULT_STATE.system_settings);
-    this.loadTable('audit_logs', DEFAULT_STATE.audit_logs);
-    console.log('JSON Database Seeded Successfully.');
+    console.log(`[SQL ENGINE] Initializing database in ${isMySQL ? 'MySQL' : 'SQLite'} mode...`);
+    
+    if (isMySQL) {
+      this.initMySQL();
+    } else {
+      this.initSQLite();
+    }
   }
 
-  // --- Audit Logging helper ---
+  private static async initMySQL() {
+    try {
+      const dbConfig = {
+        host: process.env.MYSQL_HOST || process.env.DB_HOST || 'localhost',
+        port: parseInt(process.env.MYSQL_PORT || process.env.DB_PORT || '3306', 10),
+        user: process.env.MYSQL_USER || process.env.DB_USER || 'root',
+        password: process.env.MYSQL_PASSWORD || process.env.DB_PASSWORD || '',
+        database: process.env.MYSQL_DATABASE || process.env.DB_NAME || 'weighbridge',
+        connectionLimit: 10
+      };
+
+      console.log(`[MySQL] Connecting to ${dbConfig.host}:${dbConfig.port}, Database: ${dbConfig.database}...`);
+      mysqlPool = mysql.createPool(dbConfig);
+      
+      // Test connection
+      const conn = await mysqlPool.getConnection();
+      console.log('[MySQL] Connection successful.');
+      conn.release();
+
+      await this.setupTablesMySQL();
+      await this.syncWithSQL();
+    } catch (err) {
+      console.error('[MySQL] Initialization failed. Falling back to local SQLite...', err);
+      this.initSQLite();
+    }
+  }
+
+  private static initSQLite() {
+    const sqlitePath = path.join(DATA_DIR, 'weighbridge.sqlite');
+    console.log(`[SQLite] Initializing local database file at: ${sqlitePath}`);
+    
+    sqliteDB = new sqlite3.Database(sqlitePath, (err) => {
+      if (err) {
+        console.error('[SQLite] Connection error:', err);
+      } else {
+        console.log('[SQLite] Local database connected successfully.');
+        this.setupTablesSQLite().then(() => {
+          this.syncWithSQL();
+        });
+      }
+    });
+  }
+
+  // Set up MySQL schema tables
+  private static async setupTablesMySQL() {
+    const schemas = [
+      `CREATE TABLE IF NOT EXISTS roles (
+        id VARCHAR(50) PRIMARY KEY,
+        name VARCHAR(100) NOT NULL,
+        description TEXT,
+        privileges TEXT
+      )`,
+      `CREATE TABLE IF NOT EXISTS users (
+        id VARCHAR(50) PRIMARY KEY,
+        username VARCHAR(100) UNIQUE NOT NULL,
+        roleId VARCHAR(50),
+        status VARCHAR(20),
+        createdAt VARCHAR(50),
+        passwordHash VARCHAR(255)
+      )`,
+      `CREATE TABLE IF NOT EXISTS vehicles (
+        id VARCHAR(50) PRIMARY KEY,
+        vehicleNumber VARCHAR(50) UNIQUE NOT NULL,
+        rfidTag VARCHAR(50),
+        vehicleType VARCHAR(100),
+        tareWeight INT,
+        defaultCustomerId VARCHAR(50),
+        defaultMaterialId VARCHAR(50),
+        defaultTransporterId VARCHAR(50),
+        defaultDriverId VARCHAR(50),
+        status VARCHAR(20)
+      )`,
+      `CREATE TABLE IF NOT EXISTS customers (
+        id VARCHAR(50) PRIMARY KEY,
+        customerCode VARCHAR(50) UNIQUE NOT NULL,
+        customerName VARCHAR(255) NOT NULL,
+        address TEXT,
+        contactPerson VARCHAR(100),
+        phone VARCHAR(50),
+        email VARCHAR(100),
+        status VARCHAR(20)
+      )`,
+      `CREATE TABLE IF NOT EXISTS materials (
+        id VARCHAR(50) PRIMARY KEY,
+        materialCode VARCHAR(50) UNIQUE NOT NULL,
+        materialName VARCHAR(255) NOT NULL,
+        unit VARCHAR(20),
+        description TEXT,
+        status VARCHAR(20)
+      )`,
+      `CREATE TABLE IF NOT EXISTS transporters (
+        id VARCHAR(50) PRIMARY KEY,
+        transporterCode VARCHAR(50) UNIQUE NOT NULL,
+        transporterName VARCHAR(255) NOT NULL,
+        phone VARCHAR(50),
+        email VARCHAR(100),
+        status VARCHAR(20)
+      )`,
+      `CREATE TABLE IF NOT EXISTS drivers (
+        id VARCHAR(50) PRIMARY KEY,
+        driverName VARCHAR(100) NOT NULL,
+        mobileNumber VARCHAR(50),
+        licenseNumber VARCHAR(100),
+        transporterName VARCHAR(255),
+        status VARCHAR(20)
+      )`,
+      `CREATE TABLE IF NOT EXISTS weighment_transactions (
+        id VARCHAR(50) PRIMARY KEY,
+        transactionNo VARCHAR(100) UNIQUE NOT NULL,
+        vehicleNumber VARCHAR(50) NOT NULL,
+        rfidTag VARCHAR(50),
+        customerName VARCHAR(255),
+        materialName VARCHAR(255),
+        transporterName VARCHAR(255),
+        driverName VARCHAR(255),
+        processType VARCHAR(50),
+        firstWeight INT,
+        secondWeight INT,
+        netWeight INT,
+        firstWeightTime VARCHAR(50),
+        secondWeightTime VARCHAR(50),
+        status VARCHAR(50),
+        operatorName VARCHAR(100),
+        remarks TEXT,
+        entryImagePath VARCHAR(255),
+        exitImagePath VARCHAR(255),
+        isCancelled INT,
+        cancelReason TEXT
+      )`,
+      `CREATE TABLE IF NOT EXISTS weighing_controller_settings (
+        id VARCHAR(50) PRIMARY KEY,
+        ipAddress VARCHAR(50),
+        portNumber INT,
+        connectionType VARCHAR(50),
+        timeout INT,
+        status VARCHAR(50)
+      )`,
+      `CREATE TABLE IF NOT EXISTS system_settings (
+        id VARCHAR(50) PRIMARY KEY,
+        companyName VARCHAR(255),
+        weighbridgeName VARCHAR(255),
+        ticketTitle VARCHAR(255),
+        ticketFooter TEXT,
+        showRfid INT,
+        showDriver INT,
+        showTransporter INT,
+        showCctv INT,
+        accentColor VARCHAR(50)
+      )`,
+      `CREATE TABLE IF NOT EXISTS audit_logs (
+        id VARCHAR(50) PRIMARY KEY,
+        timestamp VARCHAR(50),
+        username VARCHAR(100),
+        role VARCHAR(50),
+        action VARCHAR(255),
+        module VARCHAR(100),
+        details TEXT
+      )`
+    ];
+
+    for (const sql of schemas) {
+      await mysqlPool.query(sql);
+    }
+    console.log('[MySQL] All tables initialized.');
+  }
+
+  // Set up SQLite schema tables
+  private static async setupTablesSQLite() {
+    return new Promise<void>((resolve, reject) => {
+      sqliteDB?.serialize(() => {
+        sqliteDB?.run(`CREATE TABLE IF NOT EXISTS roles (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          description TEXT,
+          privileges TEXT
+        )`);
+        sqliteDB?.run(`CREATE TABLE IF NOT EXISTS users (
+          id TEXT PRIMARY KEY,
+          username TEXT UNIQUE NOT NULL,
+          roleId TEXT,
+          status TEXT,
+          createdAt TEXT,
+          passwordHash TEXT
+        )`);
+        sqliteDB?.run(`CREATE TABLE IF NOT EXISTS vehicles (
+          id TEXT PRIMARY KEY,
+          vehicleNumber TEXT UNIQUE NOT NULL,
+          rfidTag TEXT,
+          vehicleType TEXT,
+          tareWeight INTEGER,
+          defaultCustomerId TEXT,
+          defaultMaterialId TEXT,
+          defaultTransporterId TEXT,
+          defaultDriverId TEXT,
+          status TEXT
+        )`);
+        sqliteDB?.run(`CREATE TABLE IF NOT EXISTS customers (
+          id TEXT PRIMARY KEY,
+          customerCode TEXT UNIQUE NOT NULL,
+          customerName TEXT NOT NULL,
+          address TEXT,
+          contactPerson TEXT,
+          phone TEXT,
+          email TEXT,
+          status TEXT
+        )`);
+        sqliteDB?.run(`CREATE TABLE IF NOT EXISTS materials (
+          id TEXT PRIMARY KEY,
+          materialCode TEXT UNIQUE NOT NULL,
+          materialName TEXT NOT NULL,
+          unit TEXT,
+          description TEXT,
+          status TEXT
+        )`);
+        sqliteDB?.run(`CREATE TABLE IF NOT EXISTS transporters (
+          id TEXT PRIMARY KEY,
+          transporterCode TEXT UNIQUE NOT NULL,
+          transporterName TEXT NOT NULL,
+          phone TEXT,
+          email TEXT,
+          status TEXT
+        )`);
+        sqliteDB?.run(`CREATE TABLE IF NOT EXISTS drivers (
+          id TEXT PRIMARY KEY,
+          driverName TEXT NOT NULL,
+          mobileNumber TEXT,
+          licenseNumber TEXT,
+          transporterName TEXT,
+          status TEXT
+        )`);
+        sqliteDB?.run(`CREATE TABLE IF NOT EXISTS weighment_transactions (
+          id TEXT PRIMARY KEY,
+          transactionNo TEXT UNIQUE NOT NULL,
+          vehicleNumber TEXT NOT NULL,
+          rfidTag TEXT,
+          customerName TEXT,
+          materialName TEXT,
+          transporterName TEXT,
+          driverName TEXT,
+          processType TEXT,
+          firstWeight INTEGER,
+          secondWeight INTEGER,
+          netWeight INTEGER,
+          firstWeightTime TEXT,
+          secondWeightTime TEXT,
+          status TEXT,
+          operatorName TEXT,
+          remarks TEXT,
+          entryImagePath TEXT,
+          exitImagePath TEXT,
+          isCancelled INTEGER,
+          cancelReason TEXT
+        )`);
+        sqliteDB?.run(`CREATE TABLE IF NOT EXISTS weighing_controller_settings (
+          id TEXT PRIMARY KEY,
+          ipAddress TEXT,
+          portNumber INTEGER,
+          connectionType TEXT,
+          timeout INTEGER,
+          status TEXT
+        )`);
+        sqliteDB?.run(`CREATE TABLE IF NOT EXISTS system_settings (
+          id TEXT PRIMARY KEY,
+          companyName TEXT,
+          weighbridgeName TEXT,
+          ticketTitle TEXT,
+          ticketFooter TEXT,
+          showRfid INTEGER,
+          showDriver INTEGER,
+          showTransporter INTEGER,
+          showCctv INTEGER,
+          accentColor TEXT
+        )`);
+        sqliteDB?.run(`CREATE TABLE IF NOT EXISTS audit_logs (
+          id TEXT PRIMARY KEY,
+          timestamp TEXT,
+          username TEXT,
+          role TEXT,
+          action TEXT,
+          module TEXT,
+          details TEXT
+        )`, (err) => {
+          if (err) reject(err);
+          else {
+            console.log('[SQLite] All tables initialized.');
+            resolve();
+          }
+        });
+      });
+    });
+  }
+
+  // --- Synchronize in-memory cache with SQL database ---
+  private static async syncWithSQL() {
+    console.log('[SQL ENGINE] Synchronizing cache with SQL database tables...');
+    try {
+      const tables = [
+        'roles', 'users', 'vehicles', 'customers', 'materials', 
+        'transporters', 'drivers', 'weighment_transactions', 
+        'weighing_controller_settings', 'system_settings', 'audit_logs'
+      ];
+
+      for (const table of tables) {
+        const rows = await this.queryAll(`SELECT * FROM ${table}`);
+        if (rows.length === 0) {
+          // If SQL table is empty, seed it using our DEFAULT_STATE cache
+          console.log(`[SQL ENGINE] Table "${table}" is empty. Seeding defaults...`);
+          await this.seedTable(table);
+        } else {
+          // If table has records, load them into our cache!
+          this.loadRowsIntoCache(table, rows);
+        }
+      }
+      console.log('[SQL ENGINE] Database cache synchronized successfully with SQL tables.');
+    } catch (err) {
+      console.error('[SQL ENGINE] Sync failed:', err);
+    }
+  }
+
+  // Row mapper from SQL row into cache representation
+  private static loadRowsIntoCache(table: string, rows: any[]) {
+    switch (table) {
+      case 'roles':
+        cachedState.roles = rows.map(r => ({
+          id: r.id,
+          name: r.name,
+          description: r.description,
+          privileges: r.privileges ? JSON.parse(r.privileges) : []
+        }));
+        break;
+      case 'users':
+        cachedState.users = rows;
+        break;
+      case 'vehicles':
+        cachedState.vehicles = rows;
+        break;
+      case 'customers':
+        cachedState.customers = rows;
+        break;
+      case 'materials':
+        cachedState.materials = rows;
+        break;
+      case 'transporters':
+        cachedState.transporters = rows;
+        break;
+      case 'drivers':
+        cachedState.drivers = rows;
+        break;
+      case 'weighment_transactions':
+        cachedState.weighment_transactions = rows.map(r => ({
+          ...r,
+          isCancelled: r.isCancelled === 1,
+          secondWeight: r.secondWeight !== null ? r.secondWeight : undefined,
+          secondWeightTime: r.secondWeightTime !== null ? r.secondWeightTime : undefined
+        }));
+        break;
+      case 'weighing_controller_settings':
+        cachedState.weighing_controller_settings = rows[0] || DEFAULT_STATE.weighing_controller_settings;
+        break;
+      case 'system_settings':
+        const sys = rows[0] || DEFAULT_STATE.system_settings;
+        cachedState.system_settings = {
+          companyName: sys.companyName,
+          weighbridgeName: sys.weighbridgeName,
+          ticketTitle: sys.ticketTitle,
+          ticketFooter: sys.ticketFooter,
+          showRfid: sys.showRfid === 1,
+          showDriver: sys.showDriver === 1,
+          showTransporter: sys.showTransporter === 1,
+          showCctv: sys.showCctv === 1,
+          accentColor: sys.accentColor || 'orange'
+        };
+        break;
+      case 'audit_logs':
+        cachedState.audit_logs = rows;
+        break;
+    }
+  }
+
+  // Seeding master default entries to SQL database
+  private static async seedTable(table: string) {
+    if (table === 'roles') {
+      for (const item of DEFAULT_STATE.roles) {
+        await this.run(`INSERT INTO roles (id, name, description, privileges) VALUES (?, ?, ?, ?)`, 
+          [item.id, item.name, item.description, JSON.stringify(item.privileges)]);
+      }
+    } else if (table === 'users') {
+      for (const item of DEFAULT_STATE.users) {
+        await this.run(`INSERT INTO users (id, username, roleId, status, createdAt, passwordHash) VALUES (?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.username, item.roleId, item.status, item.createdAt, item.passwordHash]);
+      }
+    } else if (table === 'vehicles') {
+      for (const item of DEFAULT_STATE.vehicles) {
+        await this.run(`INSERT INTO vehicles (id, vehicleNumber, rfidTag, vehicleType, tareWeight, defaultCustomerId, defaultMaterialId, defaultTransporterId, defaultDriverId, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.vehicleNumber, item.rfidTag, item.vehicleType, item.tareWeight, item.defaultCustomerId || null, item.defaultMaterialId || null, item.defaultTransporterId || null, item.defaultDriverId || null, item.status]);
+      }
+    } else if (table === 'customers') {
+      for (const item of DEFAULT_STATE.customers) {
+        await this.run(`INSERT INTO customers (id, customerCode, customerName, address, contactPerson, phone, email, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.customerCode, item.customerName, item.address, item.contactPerson, item.phone, item.email, item.status]);
+      }
+    } else if (table === 'materials') {
+      for (const item of DEFAULT_STATE.materials) {
+        await this.run(`INSERT INTO materials (id, materialCode, materialName, unit, description, status) VALUES (?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.materialCode, item.materialName, item.unit, item.description, item.status]);
+      }
+    } else if (table === 'transporters') {
+      for (const item of DEFAULT_STATE.transporters) {
+        await this.run(`INSERT INTO transporters (id, transporterCode, transporterName, phone, email, status) VALUES (?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.transporterCode, item.transporterName, item.phone, item.email, item.status]);
+      }
+    } else if (table === 'drivers') {
+      for (const item of DEFAULT_STATE.drivers) {
+        await this.run(`INSERT INTO drivers (id, driverName, mobileNumber, licenseNumber, transporterName, status) VALUES (?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.driverName, item.mobileNumber, item.licenseNumber, item.transporterName, item.status]);
+      }
+    } else if (table === 'weighment_transactions') {
+      for (const item of DEFAULT_STATE.weighment_transactions) {
+        await this.run(`INSERT INTO weighment_transactions (id, transactionNo, vehicleNumber, rfidTag, customerName, materialName, transporterName, driverName, processType, firstWeight, secondWeight, netWeight, firstWeightTime, secondWeightTime, status, operatorName, remarks, entryImagePath, exitImagePath, isCancelled, cancelReason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.transactionNo, item.vehicleNumber, item.rfidTag || null, item.customerName, item.materialName, item.transporterName, item.driverName, item.processType, item.firstWeight, item.secondWeight || null, item.netWeight, item.firstWeightTime, item.secondWeightTime || null, item.status, item.operatorName, item.remarks || null, item.entryImagePath || null, item.exitImagePath || null, item.isCancelled ? 1 : 0, item.cancelReason || null]);
+      }
+    } else if (table === 'weighing_controller_settings') {
+      const c = DEFAULT_STATE.weighing_controller_settings;
+      await this.run(`INSERT INTO weighing_controller_settings (id, ipAddress, portNumber, connectionType, timeout, status) VALUES (?, ?, ?, ?, ?, ?)`, 
+        ['ctrl_1', c.ipAddress, c.portNumber, c.connectionType, c.timeout, c.status]);
+    } else if (table === 'system_settings') {
+      const s = DEFAULT_STATE.system_settings;
+      await this.run(`INSERT INTO system_settings (id, companyName, weighbridgeName, ticketTitle, ticketFooter, showRfid, showDriver, showTransporter, showCctv, accentColor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+        ['sys_1', s.companyName, s.weighbridgeName, s.ticketTitle || null, s.ticketFooter || null, s.showRfid ? 1 : 0, s.showDriver ? 1 : 0, s.showTransporter ? 1 : 0, s.showCctv ? 1 : 0, s.accentColor || 'orange']);
+    } else if (table === 'audit_logs') {
+      for (const item of DEFAULT_STATE.audit_logs) {
+        await this.run(`INSERT INTO audit_logs (id, timestamp, username, role, action, module, details) VALUES (?, ?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.timestamp, item.username, item.role, item.action, item.module, item.details]);
+      }
+    }
+  }
+
+  // Helper SQL Execution wraps (SQLite & MySQL compatible)
+  private static async queryAll(sql: string, params: any[] = []): Promise<any[]> {
+    if (isMySQL) {
+      if (!mysqlPool) return [];
+      const [rows] = await mysqlPool.query(sql, params);
+      return rows;
+    } else {
+      return new Promise((resolve, reject) => {
+        if (!sqliteDB) return resolve([]);
+        sqliteDB.all(sql, params, (err, rows) => {
+          if (err) reject(err);
+          else resolve(rows);
+        });
+      });
+    }
+  }
+
+  private static async run(sql: string, params: any[] = []): Promise<any> {
+    if (isMySQL) {
+      if (!mysqlPool) return;
+      const [result] = await mysqlPool.query(sql, params);
+      return result;
+    } else {
+      return new Promise((resolve, reject) => {
+        if (!sqliteDB) return resolve(null);
+        sqliteDB.run(sql, params, function(err) {
+          if (err) reject(err);
+          else resolve({ lastID: this.lastID, changes: this.changes });
+        });
+      });
+    }
+  }
+
+  // --- Audit Logging Helper ---
   public static logAction(username: string, role: string, action: string, module: string, details: string): void {
-    const logs = this.loadTable<AuditLog[]>('audit_logs', []);
-    const newLog: AuditLog = {
-      id: `log_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`,
-      timestamp: new Date().toISOString(),
-      username,
-      role,
-      action,
-      module,
-      details
-    };
-    logs.unshift(newLog); // Put latest logs first
-    this.saveTable('audit_logs', logs);
+    const id = `log_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
+    const timestamp = new Date().toISOString();
+    
+    const newLog: AuditLog = { id, timestamp, username, role, action, module, details };
+    cachedState.audit_logs.unshift(newLog); // cache
+    
+    // SQL background persistence
+    this.run(`INSERT INTO audit_logs (id, timestamp, username, role, action, module, details) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [id, timestamp, username, role, action, module, details]).catch(err => {
+        console.error('[SQL ENGINE] Failed to save audit log:', err);
+      });
   }
 
   // --- Users DB Access ---
   public static getUsers() {
-    return this.loadTable<Array<User & { passwordHash: string }>>('users', []);
+    return cachedState.users;
   }
 
   public static saveUsers(users: Array<User & { passwordHash: string }>) {
-    this.saveTable('users', users);
+    cachedState.users = users;
+    this.run('DELETE FROM users').then(() => {
+      for (const item of users) {
+        this.run(`INSERT INTO users (id, username, roleId, status, createdAt, passwordHash) VALUES (?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.username, item.roleId, item.status, item.createdAt, item.passwordHash]);
+      }
+    }).catch(err => console.error('[SQL ENGINE] Failed to persist users:', err));
   }
 
   // --- Roles DB Access ---
   public static getRoles() {
-    return this.loadTable<Role[]>('roles', []);
+    return cachedState.roles;
   }
 
   public static saveRoles(roles: Role[]) {
-    this.saveTable('roles', roles);
+    cachedState.roles = roles;
+    this.run('DELETE FROM roles').then(() => {
+      for (const item of roles) {
+        this.run(`INSERT INTO roles (id, name, description, privileges) VALUES (?, ?, ?, ?)`, 
+          [item.id, item.name, item.description, JSON.stringify(item.privileges)]);
+      }
+    }).catch(err => console.error('[SQL ENGINE] Failed to persist roles:', err));
   }
 
   // --- Vehicles DB Access ---
   public static getVehicles() {
-    return this.loadTable<Vehicle[]>('vehicles', []);
+    return cachedState.vehicles;
   }
 
   public static saveVehicles(vehicles: Vehicle[]) {
-    this.saveTable('vehicles', vehicles);
+    cachedState.vehicles = vehicles;
+    this.run('DELETE FROM vehicles').then(() => {
+      for (const item of vehicles) {
+        this.run(`INSERT INTO vehicles (id, vehicleNumber, rfidTag, vehicleType, tareWeight, defaultCustomerId, defaultMaterialId, defaultTransporterId, defaultDriverId, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.vehicleNumber, item.rfidTag, item.vehicleType, item.tareWeight, item.defaultCustomerId || null, item.defaultMaterialId || null, item.defaultTransporterId || null, item.defaultDriverId || null, item.status]);
+      }
+    }).catch(err => console.error('[SQL ENGINE] Failed to persist vehicles:', err));
   }
 
   // --- Customers DB Access ---
   public static getCustomers() {
-    return this.loadTable<Customer[]>('customers', []);
+    return cachedState.customers;
   }
 
   public static saveCustomers(customers: Customer[]) {
-    this.saveTable('customers', customers);
+    cachedState.customers = customers;
+    this.run('DELETE FROM customers').then(() => {
+      for (const item of customers) {
+        this.run(`INSERT INTO customers (id, customerCode, customerName, address, contactPerson, phone, email, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.customerCode, item.customerName, item.address, item.contactPerson, item.phone, item.email, item.status]);
+      }
+    }).catch(err => console.error('[SQL ENGINE] Failed to persist customers:', err));
   }
 
   // --- Materials DB Access ---
   public static getMaterials() {
-    return this.loadTable<Material[]>('materials', []);
+    return cachedState.materials;
   }
 
   public static saveMaterials(materials: Material[]) {
-    this.saveTable('materials', materials);
+    cachedState.materials = materials;
+    this.run('DELETE FROM materials').then(() => {
+      for (const item of materials) {
+        this.run(`INSERT INTO materials (id, materialCode, materialName, unit, description, status) VALUES (?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.materialCode, item.materialName, item.unit, item.description, item.status]);
+      }
+    }).catch(err => console.error('[SQL ENGINE] Failed to persist materials:', err));
   }
 
   // --- Transporters DB Access ---
   public static getTransporters() {
-    return this.loadTable<Transporter[]>('transporters', []);
+    return cachedState.transporters;
   }
 
   public static saveTransporters(transporters: Transporter[]) {
-    this.saveTable('transporters', transporters);
+    cachedState.transporters = transporters;
+    this.run('DELETE FROM transporters').then(() => {
+      for (const item of transporters) {
+        this.run(`INSERT INTO transporters (id, transporterCode, transporterName, phone, email, status) VALUES (?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.transporterCode, item.transporterName, item.phone, item.email, item.status]);
+      }
+    }).catch(err => console.error('[SQL ENGINE] Failed to persist transporters:', err));
   }
 
   // --- Drivers DB Access ---
   public static getDrivers() {
-    return this.loadTable<Driver[]>('drivers', []);
+    return cachedState.drivers;
   }
 
   public static saveDrivers(drivers: Driver[]) {
-    this.saveTable('drivers', drivers);
+    cachedState.drivers = drivers;
+    this.run('DELETE FROM drivers').then(() => {
+      for (const item of drivers) {
+        this.run(`INSERT INTO drivers (id, driverName, mobileNumber, licenseNumber, transporterName, status) VALUES (?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.driverName, item.mobileNumber, item.licenseNumber, item.transporterName, item.status]);
+      }
+    }).catch(err => console.error('[SQL ENGINE] Failed to persist drivers:', err));
   }
 
   // --- Weighment Transactions DB Access ---
   public static getTransactions() {
-    return this.loadTable<WeighmentTransaction[]>('weighment_transactions', []);
+    return cachedState.weighment_transactions;
   }
 
   public static saveTransactions(txs: WeighmentTransaction[]) {
-    this.saveTable('weighment_transactions', txs);
+    cachedState.weighment_transactions = txs;
+    this.run('DELETE FROM weighment_transactions').then(() => {
+      for (const item of txs) {
+        this.run(`INSERT INTO weighment_transactions (id, transactionNo, vehicleNumber, rfidTag, customerName, materialName, transporterName, driverName, processType, firstWeight, secondWeight, netWeight, firstWeightTime, secondWeightTime, status, operatorName, remarks, entryImagePath, exitImagePath, isCancelled, cancelReason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.transactionNo, item.vehicleNumber, item.rfidTag || null, item.customerName, item.materialName, item.transporterName, item.driverName, item.processType, item.firstWeight, item.secondWeight || null, item.netWeight, item.firstWeightTime, item.secondWeightTime || null, item.status, item.operatorName, item.remarks || null, item.entryImagePath || null, item.exitImagePath || null, item.isCancelled ? 1 : 0, item.cancelReason || null]);
+      }
+    }).catch(err => console.error('[SQL ENGINE] Failed to persist transactions:', err));
   }
 
   // --- Weighing Controller settings ---
   public static getControllerSettings() {
-    return this.loadTable<WeighingControllerSettings>('weighing_controller_settings', DEFAULT_STATE.weighing_controller_settings);
+    return cachedState.weighing_controller_settings;
   }
 
   public static saveControllerSettings(settings: WeighingControllerSettings) {
-    this.saveTable('weighing_controller_settings', settings);
+    cachedState.weighing_controller_settings = settings;
+    this.run('DELETE FROM weighing_controller_settings').then(() => {
+      this.run(`INSERT INTO weighing_controller_settings (id, ipAddress, portNumber, connectionType, timeout, status) VALUES (?, ?, ?, ?, ?, ?)`, 
+        ['ctrl_1', settings.ipAddress, settings.portNumber, settings.connectionType, settings.timeout, settings.status]);
+    }).catch(err => console.error('[SQL ENGINE] Failed to persist controller settings:', err));
   }
 
   // --- System Settings ---
   public static getSystemSettings() {
-    return this.loadTable<SystemSettings>('system_settings', DEFAULT_STATE.system_settings);
+    return cachedState.system_settings;
   }
 
   public static saveSystemSettings(settings: SystemSettings) {
-    this.saveTable('system_settings', settings);
+    cachedState.system_settings = settings;
+    this.run('DELETE FROM system_settings').then(() => {
+      this.run(`INSERT INTO system_settings (id, companyName, weighbridgeName, ticketTitle, ticketFooter, showRfid, showDriver, showTransporter, showCctv, accentColor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+        ['sys_1', settings.companyName, settings.weighbridgeName, settings.ticketTitle || null, settings.ticketFooter || null, settings.showRfid ? 1 : 0, settings.showDriver ? 1 : 0, settings.showTransporter ? 1 : 0, settings.showCctv ? 1 : 0, settings.accentColor || 'orange']);
+    }).catch(err => console.error('[SQL ENGINE] Failed to persist system settings:', err));
   }
 
   // --- Audit Logs ---
   public static getAuditLogs() {
-    return this.loadTable<AuditLog[]>('audit_logs', []);
+    return cachedState.audit_logs;
   }
 }

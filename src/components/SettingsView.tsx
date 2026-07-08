@@ -22,6 +22,15 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
   const [companyName, setCompanyName] = useState('Apex Minerals & Cement Corp');
   const [weighbridgeName, setWeighbridgeName] = useState('Weighbridge Gate No. 1');
 
+  // Customizable Ticket settings state
+  const [ticketTitle, setTicketTitle] = useState('Weighment Certificate');
+  const [ticketFooter, setTicketFooter] = useState('');
+  const [showRfid, setShowRfid] = useState(true);
+  const [showDriver, setShowDriver] = useState(true);
+  const [showTransporter, setShowTransporter] = useState(true);
+  const [showCctv, setShowCctv] = useState(true);
+  const [accentColor, setAccentColor] = useState<'orange' | 'emerald' | 'slate' | 'blue'>('orange');
+
   // Mock weights simulator
   const [simWeight, setSimWeight] = useState(0);
 
@@ -57,6 +66,13 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
 
       setCompanyName(sys.companyName);
       setWeighbridgeName(sys.weighbridgeName);
+      setTicketTitle(sys.ticketTitle || 'Weighment Certificate');
+      setTicketFooter(sys.ticketFooter || '');
+      setShowRfid(sys.showRfid !== false);
+      setShowDriver(sys.showDriver !== false);
+      setShowTransporter(sys.showTransporter !== false);
+      setShowCctv(sys.showCctv !== false);
+      setAccentColor(sys.accentColor || 'orange');
 
       setSimWeight(scale.weight);
     } catch (err: any) {
@@ -176,8 +192,18 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
     setErrorMsg('');
     setSuccessMsg('');
     try {
-      await api.saveSystemSettings({ companyName, weighbridgeName });
-      setSuccessMsg('Branding and terminal identifiers saved.');
+      await api.saveSystemSettings({ 
+        companyName, 
+        weighbridgeName,
+        ticketTitle,
+        ticketFooter,
+        showRfid,
+        showDriver,
+        showTransporter,
+        showCctv,
+        accentColor
+      });
+      setSuccessMsg('Branding and customizable ticket configurations saved.');
       onSettingsSaved();
       setTimeout(() => setSuccessMsg(''), 4000);
     } catch (err: any) {
@@ -349,6 +375,93 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
                 onChange={e => setWeighbridgeName(e.target.value)}
                 className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
               />
+            </div>
+
+            <div className="border-t-2 border-dashed border-slate-200 pt-4 space-y-4">
+              <h3 className="text-[10px] font-black text-slate-900 uppercase tracking-wider font-mono">Printed Docket Customizer</h3>
+              
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Docket Title Label</label>
+                  <input 
+                    type="text" 
+                    value={ticketTitle}
+                    onChange={e => setTicketTitle(e.target.value)}
+                    placeholder="Weighment Certificate"
+                    className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Docket Accent Color</label>
+                  <select
+                    value={accentColor}
+                    onChange={e => setAccentColor(e.target.value as any)}
+                    className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+                  >
+                    <option value="orange">Apex Orange</option>
+                    <option value="emerald">Secure Emerald</option>
+                    <option value="slate">Corporate Slate</option>
+                    <option value="blue">Tech Blue</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono mb-2">Visible Docket Sections</label>
+                <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+                  <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700">
+                    <input 
+                      type="checkbox" 
+                      checked={showRfid} 
+                      onChange={e => setShowRfid(e.target.checked)}
+                      className="rounded border-slate-950 text-[#F97316] focus:ring-[#F97316] h-4 w-4 border-2"
+                    />
+                    <span>Show RFID Tag</span>
+                  </label>
+
+                  <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700">
+                    <input 
+                      type="checkbox" 
+                      checked={showDriver} 
+                      onChange={e => setShowDriver(e.target.checked)}
+                      className="rounded border-slate-950 text-[#F97316] focus:ring-[#F97316] h-4 w-4 border-2"
+                    />
+                    <span>Show Driver Info</span>
+                  </label>
+
+                  <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700">
+                    <input 
+                      type="checkbox" 
+                      checked={showTransporter} 
+                      onChange={e => setShowTransporter(e.target.checked)}
+                      className="rounded border-slate-950 text-[#F97316] focus:ring-[#F97316] h-4 w-4 border-2"
+                    />
+                    <span>Show Transporter</span>
+                  </label>
+
+                  <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-slate-700">
+                    <input 
+                      type="checkbox" 
+                      checked={showCctv} 
+                      onChange={e => setShowCctv(e.target.checked)}
+                      className="rounded border-slate-950 text-[#F97316] focus:ring-[#F97316] h-4 w-4 border-2"
+                    />
+                    <span>Show CCTV Footprint</span>
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Docket Terms / Footer Note</label>
+                <textarea 
+                  value={ticketFooter}
+                  onChange={e => setTicketFooter(e.target.value)}
+                  placeholder="Enter custom terms or footer notes printed at the bottom of dockets..."
+                  rows={2}
+                  className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none resize-none"
+                />
+              </div>
             </div>
 
             {hasWritePrivilege() && (

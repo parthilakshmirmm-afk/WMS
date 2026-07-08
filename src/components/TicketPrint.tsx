@@ -12,6 +12,15 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
   const [printFormat, setPrintFormat] = useState<'A4' | 'Thermal'>('A4');
   const printAreaRef = useRef<HTMLDivElement>(null);
 
+  const accentColorMap = {
+    orange: { text: 'text-[#F97316]', bg: 'bg-[#F97316]', hex: '#F97316', border: 'border-[#F97316]' },
+    emerald: { text: 'text-emerald-600', bg: 'bg-emerald-600', hex: '#10B981', border: 'border-emerald-600' },
+    slate: { text: 'text-slate-800', bg: 'bg-slate-800', hex: '#475569', border: 'border-slate-800' },
+    blue: { text: 'text-blue-600', bg: 'bg-blue-600', hex: '#3B82F6', border: 'border-blue-500' },
+  };
+
+  const activeColor = accentColorMap[systemSettings.accentColor || 'orange'] || accentColorMap.orange;
+
   const handlePrint = () => {
     const printContent = printAreaRef.current?.innerHTML;
     
@@ -21,7 +30,7 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
       printWindow.document.write(`
         <html>
           <head>
-            <title>Weighment Ticket - ${transaction.transactionNo}</title>
+            <title>${systemSettings.ticketTitle || 'Weighment Certificate'} - ${transaction.transactionNo}</title>
             <style>
               @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700;800&display=swap');
               body { 
@@ -32,6 +41,9 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
                 padding: 20px;
               }
               .font-mono { font-family: 'JetBrains Mono', monospace; }
+              .text-accent { color: ${activeColor.hex}; }
+              .bg-accent { background-color: ${activeColor.hex}; }
+              .border-accent { border-color: ${activeColor.hex}; }
               ${printFormat === 'Thermal' ? `
                 body { 
                   width: 3in; 
@@ -75,6 +87,11 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
     ? new Date(transaction.secondWeightTime).toLocaleString() 
     : 'N/A';
 
+  const showRfid = systemSettings.showRfid !== false;
+  const showDriver = systemSettings.showDriver !== false;
+  const showTransporter = systemSettings.showTransporter !== false;
+  const showCctv = systemSettings.showCctv !== false;
+
   return (
     <div id="print-modal-container" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto font-sans">
       <div className="bg-white rounded-2xl border-4 border-slate-950 shadow-[8px_8px_0px_#0F172A] w-full max-w-3xl overflow-hidden flex flex-col max-h-[90vh] animate-in fade-in zoom-in-95 duration-150">
@@ -82,7 +99,7 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
         {/* Modal Controls Header */}
         <div className="bg-slate-950 px-6 py-4 flex items-center justify-between border-b-4 border-slate-950 text-white">
           <div className="flex items-center gap-2 text-white font-black text-xs uppercase tracking-wider font-mono">
-            <FileText className="w-5 h-5 text-[#F97316]" />
+            <FileText className={`w-5 h-5 ${activeColor.text}`} />
             <span>Weighment Ticket Printer</span>
           </div>
           <div className="flex items-center gap-4">
@@ -90,13 +107,13 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
             <div className="flex bg-slate-900 rounded-lg p-1 text-xs border border-slate-800">
               <button 
                 onClick={() => setPrintFormat('A4')}
-                className={`px-3 py-1.5 rounded-md transition font-bold ${printFormat === 'A4' ? 'bg-[#F97316] text-white shadow-[1px_1px_0px_#000]' : 'text-slate-400 hover:text-white'}`}
+                className={`px-3 py-1.5 rounded-md transition font-bold ${printFormat === 'A4' ? `${activeColor.bg} text-white shadow-[1px_1px_0px_#000]` : 'text-slate-400 hover:text-white'}`}
               >
                 A4 Sheet
               </button>
               <button 
                 onClick={() => setPrintFormat('Thermal')}
-                className={`px-3 py-1.5 rounded-md transition font-bold ${printFormat === 'Thermal' ? 'bg-[#F97316] text-white shadow-[1px_1px_0px_#000]' : 'text-slate-400 hover:text-white'}`}
+                className={`px-3 py-1.5 rounded-md transition font-bold ${printFormat === 'Thermal' ? `${activeColor.bg} text-white shadow-[1px_1px_0px_#000]` : 'text-slate-400 hover:text-white'}`}
               >
                 Thermal (3")
               </button>
@@ -132,7 +149,7 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
                   <div>
                     <h1 className="text-2xl font-black tracking-tight text-slate-900 uppercase font-display">{systemSettings.companyName}</h1>
                     <p className="text-xs font-bold text-slate-500 uppercase tracking-wide mt-1">{systemSettings.weighbridgeName}</p>
-                    <p className="text-[10px] font-black text-[#F97316] font-mono uppercase tracking-wider mt-1">Automated Weighment & Logging Terminal</p>
+                    <p className={`text-[10px] font-black font-mono uppercase tracking-wider mt-1 text-accent`}>{systemSettings.ticketTitle || 'Weighment Certificate'}</p>
                   </div>
                   <div className="text-right flex flex-col items-end">
                     <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 border-2 border-slate-950 text-[10px] font-black text-emerald-950 uppercase tracking-wide">
@@ -152,14 +169,18 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
                           <td className="py-2 font-bold text-slate-500 w-1/3">Vehicle No:</td>
                           <td className="py-2 font-black font-mono text-slate-950 text-sm">{transaction.vehicleNumber}</td>
                         </tr>
-                        <tr className="border-b border-slate-200">
-                          <td className="py-2 font-bold text-slate-500">RFID Tag:</td>
-                          <td className="py-2 font-mono text-slate-950 font-bold">{transaction.rfidTag || 'N/A'}</td>
-                        </tr>
-                        <tr className="border-b border-slate-200">
-                          <td className="py-2 font-bold text-slate-500">Driver Name:</td>
-                          <td className="py-2 font-black text-slate-950">{transaction.driverName || 'N/A'}</td>
-                        </tr>
+                        {showRfid && (
+                          <tr className="border-b border-slate-200">
+                            <td className="py-2 font-bold text-slate-500">RFID Tag:</td>
+                            <td className="py-2 font-mono text-slate-950 font-bold">{transaction.rfidTag || 'N/A'}</td>
+                          </tr>
+                        )}
+                        {showDriver && (
+                          <tr className="border-b border-slate-200">
+                            <td className="py-2 font-bold text-slate-500">Driver Name:</td>
+                            <td className="py-2 font-black text-slate-950">{transaction.driverName || 'N/A'}</td>
+                          </tr>
+                        )}
                       </tbody>
                     </table>
                   </div>
@@ -189,10 +210,12 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
                   <div>
                     <table className="w-full border-collapse text-xs">
                       <tbody>
-                        <tr className="border-b border-slate-200">
-                          <td className="py-2 font-bold text-slate-500 w-[16.6%]">Transporter:</td>
-                          <td className="py-2 font-black text-slate-950">{transaction.transporterName}</td>
-                        </tr>
+                        {showTransporter && (
+                          <tr className="border-b border-slate-200">
+                            <td className="py-2 font-bold text-slate-500 w-[16.6%]">Transporter:</td>
+                            <td className="py-2 font-black text-slate-950">{transaction.transporterName}</td>
+                          </tr>
+                        )}
                         {transaction.remarks && (
                           <tr className="border-b border-slate-200">
                             <td className="py-2 font-bold text-slate-500">Remarks/Notes:</td>
@@ -236,7 +259,7 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
                             ? '| First Weight - Second Weight |' 
                             : 'First Weight - Stored Master Tare'}
                         </td>
-                        <td className="py-4 px-4 text-right font-mono text-lg font-black text-[#F97316]">
+                        <td className={`py-4 px-4 text-right font-mono text-lg font-black text-accent`}>
                           {transaction.netWeight.toLocaleString()} kg
                         </td>
                       </tr>
@@ -245,10 +268,10 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
                 </div>
 
                 {/* CCTV Verification Images if available */}
-                {(transaction.entryImagePath || transaction.exitImagePath) && (
+                {showCctv && (transaction.entryImagePath || transaction.exitImagePath) && (
                   <div className="border-2 border-slate-950 rounded-xl p-4 bg-slate-50 shadow-[2px_2px_0px_#000]">
                     <h4 className="text-[10px] font-black text-slate-900 uppercase tracking-wider mb-3 flex items-center gap-1.5 font-mono">
-                      <Camera className="w-4 h-4 text-[#F97316]" /> CCTV IMAGE SECURE FOOTPRINT
+                      <Camera className={`w-4 h-4 text-accent`} /> CCTV IMAGE SECURE FOOTPRINT
                     </h4>
                     <div className="flex gap-4">
                       {transaction.entryImagePath && (
@@ -288,7 +311,7 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
                 </div>
 
                 <div className="text-center text-[10px] text-slate-500 pt-8 border-t-2 border-dashed border-slate-200 font-mono font-bold uppercase tracking-wide">
-                  This is a computer-generated weighment certificate securely verified via cryptographic token tags.
+                  {systemSettings.ticketFooter || 'This is a computer-generated weighment certificate securely verified via cryptographic token tags.'}
                 </div>
               </div>
             ) : (
@@ -299,7 +322,7 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
                 <div className="text-center space-y-1">
                   <h2 className="text-xs font-black uppercase tracking-wider">{systemSettings.companyName}</h2>
                   <p className="font-bold">{systemSettings.weighbridgeName}</p>
-                  <p className="text-[9px] font-black uppercase text-[#F97316]">COMPACT THERMAL RECEIPT</p>
+                  <p className={`text-[9px] font-black uppercase text-accent`}>{systemSettings.ticketTitle || 'COMPACT THERMAL RECEIPT'}</p>
                   <div className="border-b-2 border-dashed border-slate-950 my-2"></div>
                 </div>
 
@@ -312,7 +335,7 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
                     <span>VEHICLE:</span>
                     <span className="font-black">{transaction.vehicleNumber}</span>
                   </div>
-                  {transaction.rfidTag && (
+                  {showRfid && transaction.rfidTag && (
                     <div className="flex justify-between">
                       <span>RFID TAG:</span>
                       <span>{transaction.rfidTag}</span>
@@ -330,6 +353,12 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
                     <span>MATERIAL:</span>
                     <span className="max-w-[150px] truncate">{transaction.materialName}</span>
                   </div>
+                  {showDriver && transaction.driverName && (
+                    <div className="flex justify-between">
+                      <span>DRIVER:</span>
+                      <span>{transaction.driverName}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between">
                     <span>OPERATOR:</span>
                     <span>{transaction.operatorName}</span>
@@ -379,7 +408,7 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
                     </div>
                   </div>
                   <div className="text-center text-[8px] font-bold uppercase">
-                    THANK YOU FOR DRIVING SAFELY<br />
+                    {systemSettings.ticketFooter || 'THANK YOU FOR DRIVING SAFELY'}<br />
                     {new Date().toISOString().substring(0, 19).replace('T', ' ')}
                   </div>
                 </div>
@@ -403,7 +432,7 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
             </button>
             <button 
               onClick={handlePrint}
-              className="bento-btn-primary px-5 py-2.5 text-xs font-black uppercase tracking-wider font-mono flex items-center gap-2"
+              className={`px-5 py-2.5 text-xs font-black uppercase tracking-wider font-mono flex items-center gap-2 rounded-lg border-2 border-slate-950 text-white transition-all shadow-[4px_4px_0px_#000] active:translate-y-[1px] active:shadow-none cursor-pointer ${activeColor.bg}`}
             >
               <Printer className="w-4 h-4" /> Print Docket
             </button>

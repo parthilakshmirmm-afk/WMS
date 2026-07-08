@@ -107,6 +107,13 @@ export interface WeighingControllerSettings {
 export interface SystemSettings {
   companyName: string;
   weighbridgeName: string;
+  ticketTitle?: string;
+  ticketFooter?: string;
+  showRfid?: boolean;
+  showDriver?: boolean;
+  showTransporter?: boolean;
+  showCctv?: boolean;
+  accentColor?: 'orange' | 'emerald' | 'slate' | 'blue';
 }
 
 export interface AuditLog {
