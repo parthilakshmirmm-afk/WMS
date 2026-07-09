@@ -29,7 +29,7 @@ export default function App() {
   });
 
   const [systemSettings, setSystemSettings] = useState<SystemSettings>({
-    companyName: 'Apex Minerals & Cement Corp',
+    companyName: 'DG Minerals & Cement Corp',
     weighbridgeName: 'Weighbridge Gate No. 1'
   });
 
@@ -129,7 +129,7 @@ export default function App() {
         <header className="bg-white border-b-2 border-slate-950 px-6 py-4 flex items-center justify-between z-10 shrink-0">
           <div className="flex flex-col text-left">
             <h2 className="text-xs font-bold text-[#F97316] uppercase tracking-widest font-mono">
-              APEX CABINET SYSTEM // OPERATIONAL STATUS
+              DG WMS SYSTEM // OPERATIONAL STATUS
             </h2>
             <p className="text-sm font-extrabold text-slate-900 mt-0.5">
               {systemSettings.companyName} — <span className="text-slate-600 underline decoration-[#F97316] decoration-2">{systemSettings.weighbridgeName}</span>

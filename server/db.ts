@@ -171,7 +171,7 @@ const DEFAULT_STATE: DBState = {
     status: 'Connected'
   },
   system_settings: {
-    companyName: 'Apex Cement & Minerals Corp',
+    companyName: 'DG Cement & Minerals Corp',
     weighbridgeName: 'Weighbridge Gate No. 1',
     ticketTitle: 'Weighment Certificate',
     ticketFooter: 'This is a computer-generated weighment certificate securely verified via cryptographic token tags. Please drive safely.',

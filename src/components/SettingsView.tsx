@@ -19,7 +19,7 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
   const [connStatus, setConnStatus] = useState<'Connected' | 'Disconnected' | 'Connecting'>('Disconnected');
 
   // Company Settings State
-  const [companyName, setCompanyName] = useState('Apex Minerals & Cement Corp');
+  const [companyName, setCompanyName] = useState('DG Minerals & Cement Corp');
   const [weighbridgeName, setWeighbridgeName] = useState('Weighbridge Gate No. 1');
 
   // Customizable Ticket settings state
@@ -399,7 +399,7 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
                     onChange={e => setAccentColor(e.target.value as any)}
                     className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
                   >
-                    <option value="orange">Apex Orange</option>
+                    <option value="orange">DG Orange</option>
                     <option value="emerald">Secure Emerald</option>
                     <option value="slate">Corporate Slate</option>
                     <option value="blue">Tech Blue</option>

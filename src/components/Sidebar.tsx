@@ -53,7 +53,7 @@ export default function Sidebar({
             W
           </div>
           <div>
-            <h2 className="font-bold text-sm tracking-tight uppercase text-white">APEX WEIGH</h2>
+            <h2 className="font-bold text-sm tracking-tight uppercase text-white">DG WMS</h2>
             <p className="text-[9px] text-slate-500 uppercase tracking-widest font-bold">SYSTEMS v2.4</p>
           </div>
         </div>

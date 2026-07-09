@@ -209,7 +209,7 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
             </head>
             <body>
               <div style="border-bottom: 2px solid black; padding-bottom: 15px; margin-bottom: 20px;">
-                <h1>Apex Minerals & Cement Corp</h1>
+                <h1>DG Minerals & Cement Corp</h1>
                 <p>WEIGHBRIDGE TERMINAL TRANSACTION LEDGER</p>
                 <p>Report Category: <strong>${reportType.toUpperCase()}</strong> | Generated on: ${new Date().toLocaleString()}</p>
                 <p>Date Range Filter: ${startDate || 'All Time'} to ${endDate || 'All Time'}</p>
@@ -234,7 +234,7 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
                 </tbody>
               </table>
               <div style="margin-top: 50px; text-align: center; font-size: 9px; color: #999; border-top: 1px dashed #ddd; padding-top: 10px;">
-                Computer Generated Secure Audit Document. Apex weighing controller logging system.
+                Computer Generated Secure Audit Document. DG weighing controller logging system.
               </div>
               <script>
                 window.onload = function() {
