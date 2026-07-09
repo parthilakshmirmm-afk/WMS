@@ -3,7 +3,7 @@ import {
   Settings, Radio, Building2, ShieldCheck, Check, AlertTriangle, RefreshCw, Sliders 
 } from 'lucide-react';
 import { api } from '../utils/api';
-import { WeighingControllerSettings, SystemSettings } from '../types';
+import { WeighingControllerSettings, SystemSettings, UserDefinedFieldConfig } from '../types';
 
 interface SettingsViewProps {
   onSettingsSaved: () => void;
@@ -30,6 +30,17 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
   const [showTransporter, setShowTransporter] = useState(true);
   const [showCctv, setShowCctv] = useState(true);
   const [accentColor, setAccentColor] = useState<'orange' | 'emerald' | 'slate' | 'blue'>('orange');
+
+  // User Defined Fields (UDFs) State
+  const [udfConfigs, setUdfConfigs] = useState<UserDefinedFieldConfig[]>([
+    { id: 'udf1', enabled: false, label: 'Delivery Note No', type: 'textbox', dataType: 'text', mandatory: false, options: [] },
+    { id: 'udf2', enabled: false, label: 'Sales Requisition No', type: 'textbox', dataType: 'text', mandatory: false, options: [] },
+    { id: 'udf3', enabled: false, label: 'Vehicle Type', type: 'dropdown', dataType: 'text', mandatory: false, options: ['Truck 6 Axles', 'Truck 8 Axles', 'Truck 10 Axles'] },
+    { id: 'udf4', enabled: false, label: 'Contract No', type: 'dropdown', dataType: 'text', mandatory: false, options: [] },
+    { id: 'udf5', enabled: false, label: 'Custom Field 5', type: 'textbox', dataType: 'text', mandatory: false, options: [] },
+    { id: 'udf6', enabled: false, label: 'Custom Field 6', type: 'textbox', dataType: 'text', mandatory: false, options: [] },
+    { id: 'udf7', enabled: false, label: 'Custom Field 7', type: 'textbox', dataType: 'text', mandatory: false, options: [] },
+  ]);
 
   // Mock weights simulator
   const [simWeight, setSimWeight] = useState(0);
@@ -73,6 +84,10 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
       setShowTransporter(sys.showTransporter !== false);
       setShowCctv(sys.showCctv !== false);
       setAccentColor(sys.accentColor || 'orange');
+
+      if (sys.udfConfigs && Array.isArray(sys.udfConfigs) && sys.udfConfigs.length > 0) {
+        setUdfConfigs(sys.udfConfigs);
+      }
 
       setSimWeight(scale.weight);
     } catch (err: any) {
@@ -192,7 +207,9 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
     setErrorMsg('');
     setSuccessMsg('');
     try {
+      const current = await api.getSystemSettings();
       await api.saveSystemSettings({ 
+        ...current,
         companyName, 
         weighbridgeName,
         ticketTitle,
@@ -213,6 +230,32 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
     }
   };
 
+  // Save Custom User Defined Fields (UDF) Configs
+  const handleSaveUdfSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!hasWritePrivilege()) {
+      alert('Access Denied: Settings modification rules apply.');
+      return;
+    }
+    setLoading(true);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const current = await api.getSystemSettings();
+      await api.saveSystemSettings({
+        ...current,
+        udfConfigs
+      });
+      setSuccessMsg('User defined field configurations saved successfully.');
+      onSettingsSaved();
+      setTimeout(() => setSuccessMsg(''), 4000);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to save custom field configurations.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // Simulation weights adjustment
   const handleSimWeightChange = async (weight: number) => {
     setSimWeight(weight);
@@ -220,7 +263,8 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
   };
 
   return (
-    <div id="settings-view-main" className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-left font-sans">
+    <div className="space-y-6 text-left font-sans animate-in fade-in duration-200">
+      <div id="settings-view-main" className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       
       {/* 1. WEIGHING CONTROLLER SETTINGS CARD */}
       <div className="bento-card bg-white p-6 space-y-4">
@@ -521,6 +565,150 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
           </div>
         </div>
 
+      </div>
+
+    </div>
+
+      {/* 3. USER DEFINED FIELDS (UDF) CONFIGURATION CARD */}
+      <div className="bento-card bg-white p-6 space-y-6">
+        <div className="border-b-2 border-slate-150 pb-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider flex items-center gap-1.5 font-mono">
+              <Sliders className="w-5 h-5 text-[#F97316]" /> User Defined Fields (UDF) Configuration
+            </h2>
+            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wide mt-0.5">
+              Configure up to 7 custom user-defined text inputs or dropdown selectors with custom labels and validation rules
+            </p>
+          </div>
+          <span className="text-[10px] bg-slate-100 border border-slate-300 px-2 py-1 rounded font-mono font-black text-slate-700 max-w-fit">7 FIELDS MAX</span>
+        </div>
+
+        <form onSubmit={handleSaveUdfSettings} className="space-y-6">
+          <div className="divide-y divide-slate-100 space-y-4">
+            {udfConfigs.map((udf, index) => (
+              <div key={udf.id} className="pt-4 first:pt-0 grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+                
+                {/* 1. ENABLE CHECKBOX (col-span-1) */}
+                <div className="md:col-span-1 flex items-center">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={udf.enabled}
+                      onChange={e => {
+                        const updated = [...udfConfigs];
+                        updated[index].enabled = e.target.checked;
+                        setUdfConfigs(updated);
+                      }}
+                      className="rounded border-slate-950 text-[#F97316] focus:ring-[#F97316] h-5 w-5 border-2 cursor-pointer"
+                    />
+                    <span className="md:hidden text-xs font-black text-slate-900 uppercase">Enable {udf.id.toUpperCase()}</span>
+                  </label>
+                </div>
+
+                {/* 2. FIELD LABEL / NAME (col-span-3) */}
+                <div className="md:col-span-3">
+                  <label className="block text-[9px] font-black text-slate-400 uppercase tracking-wider font-mono md:hidden">Field Label</label>
+                  <input
+                    type="text"
+                    placeholder={`e.g. ${udf.id.toUpperCase()} Label`}
+                    disabled={!udf.enabled}
+                    value={udf.label}
+                    onChange={e => {
+                      const updated = [...udfConfigs];
+                      updated[index].label = e.target.value;
+                      setUdfConfigs(updated);
+                    }}
+                    className="w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none disabled:bg-slate-50 disabled:text-slate-400 disabled:border-slate-200"
+                  />
+                </div>
+
+                {/* 3. FIELD TYPE selection (col-span-2) */}
+                <div className="md:col-span-2">
+                  <label className="block text-[9px] font-black text-slate-400 uppercase tracking-wider font-mono md:hidden">Control Type</label>
+                  <select
+                    disabled={!udf.enabled}
+                    value={udf.type}
+                    onChange={e => {
+                      const updated = [...udfConfigs];
+                      updated[index].type = e.target.value as 'textbox' | 'dropdown';
+                      setUdfConfigs(updated);
+                    }}
+                    className="w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none disabled:bg-slate-50 disabled:text-slate-400 disabled:border-slate-200"
+                  >
+                    <option value="textbox">Text Box Input</option>
+                    <option value="dropdown">Dropdown Options</option>
+                  </select>
+                </div>
+
+                {/* 4. DATA TYPE (col-span-2) */}
+                <div className="md:col-span-2">
+                  <label className="block text-[9px] font-black text-slate-400 uppercase tracking-wider font-mono md:hidden">Data Constraint</label>
+                  <select
+                    disabled={!udf.enabled}
+                    value={udf.dataType}
+                    onChange={e => {
+                      const updated = [...udfConfigs];
+                      updated[index].dataType = e.target.value as 'text' | 'number';
+                      setUdfConfigs(updated);
+                    }}
+                    className="w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none disabled:bg-slate-50 disabled:text-slate-400 disabled:border-slate-200"
+                  >
+                    <option value="text">Alphanumeric (Text)</option>
+                    <option value="number">Numeric (Numbers)</option>
+                  </select>
+                </div>
+
+                {/* 5. MANDATORY (col-span-1) */}
+                <div className="md:col-span-1 flex items-center justify-start md:justify-center">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      disabled={!udf.enabled}
+                      checked={udf.mandatory}
+                      onChange={e => {
+                        const updated = [...udfConfigs];
+                        updated[index].mandatory = e.target.checked;
+                        setUdfConfigs(updated);
+                      }}
+                      className="rounded border-slate-950 text-[#F97316] focus:ring-[#F97316] h-4 w-4 border-2 cursor-pointer disabled:border-slate-200"
+                    />
+                    <span className="text-xs font-bold text-slate-700">Required</span>
+                  </label>
+                </div>
+
+                {/* 6. OPTIONS LIST (col-span-3) */}
+                <div className="md:col-span-3">
+                  <label className="block text-[9px] font-black text-slate-400 uppercase tracking-wider font-mono md:hidden">Dropdown Items</label>
+                  <input
+                    type="text"
+                    disabled={!udf.enabled || udf.type !== 'dropdown'}
+                    placeholder="Option 1, Option 2, Option 3..."
+                    value={udf.options ? udf.options.join(', ') : ''}
+                    onChange={e => {
+                      const updated = [...udfConfigs];
+                      updated[index].options = e.target.value.split(',').map(s => s.trim()).filter(Boolean);
+                      setUdfConfigs(updated);
+                    }}
+                    className="w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none disabled:bg-slate-50 disabled:text-slate-400 disabled:border-slate-200"
+                  />
+                </div>
+
+              </div>
+            ))}
+          </div>
+
+          {hasWritePrivilege() && (
+            <div className="pt-4 border-t-2 border-slate-950 flex justify-end">
+              <button
+                type="submit"
+                disabled={loading}
+                className="bento-btn-primary px-6 py-3 text-xs font-black uppercase tracking-wider font-mono"
+              >
+                Save Custom Fields Configuration
+              </button>
+            </div>
+          )}
+        </form>
       </div>
 
     </div>

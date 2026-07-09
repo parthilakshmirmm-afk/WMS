@@ -474,7 +474,8 @@ app.post('/api/transactions', (req: Request, res: Response) => {
   const { 
     id, // Passed in for second weight standard transactions
     vehicleNumber, rfidTag, customerName, materialName, transporterName, 
-    driverName, processType, capturedWeight, remarks, entryImagePath, exitImagePath 
+    driverName, processType, capturedWeight, remarks, entryImagePath, exitImagePath,
+    source, destination, udf1, udf2, udf3, udf4, udf5, udf6, udf7
   } = req.body;
 
   if (!vehicleNumber || !processType || capturedWeight === undefined || capturedWeight <= 0) {
@@ -508,7 +509,16 @@ app.post('/api/transactions', (req: Request, res: Response) => {
       secondWeightTime: new Date().toISOString(),
       status: 'Completed',
       remarks: remarks || txs[existingIdx].remarks,
-      exitImagePath: exitImagePath || `/assets/mocks/cctv_exit_${Math.floor(Math.random() * 3) + 1}.jpg`
+      exitImagePath: exitImagePath || `/assets/mocks/cctv_exit_${Math.floor(Math.random() * 3) + 1}.jpg`,
+      source: source !== undefined ? source : txs[existingIdx].source,
+      destination: destination !== undefined ? destination : txs[existingIdx].destination,
+      udf1: udf1 !== undefined ? udf1 : txs[existingIdx].udf1,
+      udf2: udf2 !== undefined ? udf2 : txs[existingIdx].udf2,
+      udf3: udf3 !== undefined ? udf3 : txs[existingIdx].udf3,
+      udf4: udf4 !== undefined ? udf4 : txs[existingIdx].udf4,
+      udf5: udf5 !== undefined ? udf5 : txs[existingIdx].udf5,
+      udf6: udf6 !== undefined ? udf6 : txs[existingIdx].udf6,
+      udf7: udf7 !== undefined ? udf7 : txs[existingIdx].udf7,
     };
 
     txs[existingIdx] = completedTx;
@@ -552,7 +562,16 @@ app.post('/api/transactions', (req: Request, res: Response) => {
       status: 'Completed',
       operatorName,
       remarks,
-      entryImagePath: entryImagePath || `/assets/mocks/cctv_entry_${Math.floor(Math.random() * 3) + 1}.jpg`
+      entryImagePath: entryImagePath || `/assets/mocks/cctv_entry_${Math.floor(Math.random() * 3) + 1}.jpg`,
+      source,
+      destination,
+      udf1,
+      udf2,
+      udf3,
+      udf4,
+      udf5,
+      udf6,
+      udf7,
     };
 
     txs.push(newTx);
@@ -581,7 +600,16 @@ app.post('/api/transactions', (req: Request, res: Response) => {
       status: 'Pending',
       operatorName,
       remarks,
-      entryImagePath: entryImagePath || `/assets/mocks/cctv_entry_${Math.floor(Math.random() * 3) + 1}.jpg`
+      entryImagePath: entryImagePath || `/assets/mocks/cctv_entry_${Math.floor(Math.random() * 3) + 1}.jpg`,
+      source,
+      destination,
+      udf1,
+      udf2,
+      udf3,
+      udf4,
+      udf5,
+      udf6,
+      udf7,
     };
 
     txs.push(newTx);

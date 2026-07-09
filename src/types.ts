@@ -94,6 +94,15 @@ export interface WeighmentTransaction {
   exitImagePath?: string;
   isCancelled?: boolean;
   cancelReason?: string;
+  source?: string;
+  destination?: string;
+  udf1?: string;
+  udf2?: string;
+  udf3?: string;
+  udf4?: string;
+  udf5?: string;
+  udf6?: string;
+  udf7?: string;
 }
 
 export interface WeighingControllerSettings {
@@ -102,6 +111,16 @@ export interface WeighingControllerSettings {
   connectionType: 'TCP/IP' | 'Serial' | 'USB';
   timeout: number;
   status: 'Connected' | 'Disconnected' | 'Connecting';
+}
+
+export interface UserDefinedFieldConfig {
+  id: string; // udf1, udf2, ... udf7
+  enabled: boolean;
+  label: string;
+  type: 'textbox' | 'dropdown';
+  dataType: 'text' | 'number';
+  mandatory: boolean;
+  options: string[];
 }
 
 export interface SystemSettings {
@@ -114,6 +133,7 @@ export interface SystemSettings {
   showTransporter?: boolean;
   showCctv?: boolean;
   accentColor?: 'orange' | 'emerald' | 'slate' | 'blue';
+  udfConfigs?: UserDefinedFieldConfig[];
 }
 
 export interface AuditLog {

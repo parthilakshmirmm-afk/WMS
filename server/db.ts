@@ -179,7 +179,16 @@ const DEFAULT_STATE: DBState = {
     showDriver: true,
     showTransporter: true,
     showCctv: true,
-    accentColor: 'orange'
+    accentColor: 'orange',
+    udfConfigs: [
+      { id: 'udf1', enabled: false, label: 'Delivery Note No.', type: 'textbox', dataType: 'text', mandatory: false, options: [] },
+      { id: 'udf2', enabled: false, label: 'Sales Requisition No.', type: 'textbox', dataType: 'text', mandatory: false, options: [] },
+      { id: 'udf3', enabled: false, label: 'Vehicle Type', type: 'dropdown', dataType: 'text', mandatory: false, options: ['Truck 6 Axles', 'Truck 8 Axles', 'Truck 10 Axles'] },
+      { id: 'udf4', enabled: false, label: 'Contract No.', type: 'dropdown', dataType: 'text', mandatory: false, options: [] },
+      { id: 'udf5', enabled: false, label: 'UDF Field 5', type: 'textbox', dataType: 'text', mandatory: false, options: [] },
+      { id: 'udf6', enabled: false, label: 'UDF Field 6', type: 'textbox', dataType: 'text', mandatory: false, options: [] },
+      { id: 'udf7', enabled: false, label: 'UDF Field 7', type: 'textbox', dataType: 'text', mandatory: false, options: [] }
+    ]
   },
   audit_logs: [
     { id: 'log_1', timestamp: '2026-07-06T09:00:00.000Z', username: 'admin', role: 'Admin', action: 'System Init', module: 'System', details: 'Weighbridge Database Initialized successfully.' },
@@ -345,7 +354,16 @@ export class DB {
         entryImagePath VARCHAR(255),
         exitImagePath VARCHAR(255),
         isCancelled INT,
-        cancelReason TEXT
+        cancelReason TEXT,
+        source VARCHAR(255),
+        destination VARCHAR(255),
+        udf1 VARCHAR(255),
+        udf2 VARCHAR(255),
+        udf3 VARCHAR(255),
+        udf4 VARCHAR(255),
+        udf5 VARCHAR(255),
+        udf6 VARCHAR(255),
+        udf7 VARCHAR(255)
       )`,
       `CREATE TABLE IF NOT EXISTS weighing_controller_settings (
         id VARCHAR(50) PRIMARY KEY,
@@ -365,7 +383,8 @@ export class DB {
         showDriver INT,
         showTransporter INT,
         showCctv INT,
-        accentColor VARCHAR(50)
+        accentColor VARCHAR(50),
+        udfConfigs TEXT
       )`,
       `CREATE TABLE IF NOT EXISTS audit_logs (
         id VARCHAR(50) PRIMARY KEY,
@@ -469,7 +488,16 @@ export class DB {
           entryImagePath TEXT,
           exitImagePath TEXT,
           isCancelled INTEGER,
-          cancelReason TEXT
+          cancelReason TEXT,
+          source TEXT,
+          destination TEXT,
+          udf1 TEXT,
+          udf2 TEXT,
+          udf3 TEXT,
+          udf4 TEXT,
+          udf5 TEXT,
+          udf6 TEXT,
+          udf7 TEXT
         )`);
         sqliteDB?.run(`CREATE TABLE IF NOT EXISTS weighing_controller_settings (
           id TEXT PRIMARY KEY,
@@ -489,7 +517,8 @@ export class DB {
           showDriver INTEGER,
           showTransporter INTEGER,
           showCctv INTEGER,
-          accentColor TEXT
+          accentColor TEXT,
+          udfConfigs TEXT
         )`);
         sqliteDB?.run(`CREATE TABLE IF NOT EXISTS audit_logs (
           id TEXT PRIMARY KEY,
@@ -510,10 +539,48 @@ export class DB {
     });
   }
 
+  private static async runMigrations() {
+    console.log('[SQL ENGINE] Running database migrations for new columns...');
+    const weighmentCols = [
+      { name: 'source', type: 'TEXT' },
+      { name: 'destination', type: 'TEXT' },
+      { name: 'udf1', type: 'TEXT' },
+      { name: 'udf2', type: 'TEXT' },
+      { name: 'udf3', type: 'TEXT' },
+      { name: 'udf4', type: 'TEXT' },
+      { name: 'udf5', type: 'TEXT' },
+      { name: 'udf6', type: 'TEXT' },
+      { name: 'udf7', type: 'TEXT' }
+    ];
+
+    for (const col of weighmentCols) {
+      try {
+        if (isMySQL) {
+          await this.run(`ALTER TABLE weighment_transactions ADD COLUMN ${col.name} VARCHAR(255) NULL`);
+        } else {
+          await this.run(`ALTER TABLE weighment_transactions ADD COLUMN ${col.name} TEXT NULL`);
+        }
+        console.log(`[Migration] Column "${col.name}" added to weighment_transactions.`);
+      } catch (err) {
+        // Column probably already exists, which is fine
+      }
+    }
+
+    try {
+      await this.run(`ALTER TABLE system_settings ADD COLUMN udfConfigs TEXT NULL`);
+      console.log(`[Migration] Column "udfConfigs" added to system_settings.`);
+    } catch (err) {
+      // Already exists
+    }
+  }
+
   // --- Synchronize in-memory cache with SQL database ---
   private static async syncWithSQL() {
     console.log('[SQL ENGINE] Synchronizing cache with SQL database tables...');
     try {
+      // Execute schema migrations first
+      await this.runMigrations();
+
       const tables = [
         'roles', 'users', 'vehicles', 'customers', 'materials', 
         'transporters', 'drivers', 'weighment_transactions', 
@@ -588,7 +655,8 @@ export class DB {
           showDriver: sys.showDriver === 1,
           showTransporter: sys.showTransporter === 1,
           showCctv: sys.showCctv === 1,
-          accentColor: sys.accentColor || 'orange'
+          accentColor: sys.accentColor || 'orange',
+          udfConfigs: sys.udfConfigs ? JSON.parse(sys.udfConfigs) : DEFAULT_STATE.system_settings.udfConfigs
         };
         break;
       case 'audit_logs':
@@ -636,8 +704,8 @@ export class DB {
       }
     } else if (table === 'weighment_transactions') {
       for (const item of DEFAULT_STATE.weighment_transactions) {
-        await this.run(`INSERT INTO weighment_transactions (id, transactionNo, vehicleNumber, rfidTag, customerName, materialName, transporterName, driverName, processType, firstWeight, secondWeight, netWeight, firstWeightTime, secondWeightTime, status, operatorName, remarks, entryImagePath, exitImagePath, isCancelled, cancelReason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
-          [item.id, item.transactionNo, item.vehicleNumber, item.rfidTag || null, item.customerName, item.materialName, item.transporterName, item.driverName, item.processType, item.firstWeight, item.secondWeight || null, item.netWeight, item.firstWeightTime, item.secondWeightTime || null, item.status, item.operatorName, item.remarks || null, item.entryImagePath || null, item.exitImagePath || null, item.isCancelled ? 1 : 0, item.cancelReason || null]);
+        await this.run(`INSERT INTO weighment_transactions (id, transactionNo, vehicleNumber, rfidTag, customerName, materialName, transporterName, driverName, processType, firstWeight, secondWeight, netWeight, firstWeightTime, secondWeightTime, status, operatorName, remarks, entryImagePath, exitImagePath, isCancelled, cancelReason, source, destination, udf1, udf2, udf3, udf4, udf5, udf6, udf7) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.transactionNo, item.vehicleNumber, item.rfidTag || null, item.customerName, item.materialName, item.transporterName, item.driverName, item.processType, item.firstWeight, item.secondWeight || null, item.netWeight, item.firstWeightTime, item.secondWeightTime || null, item.status, item.operatorName, item.remarks || null, item.entryImagePath || null, item.exitImagePath || null, item.isCancelled ? 1 : 0, item.cancelReason || null, item.source || null, item.destination || null, item.udf1 || null, item.udf2 || null, item.udf3 || null, item.udf4 || null, item.udf5 || null, item.udf6 || null, item.udf7 || null]);
       }
     } else if (table === 'weighing_controller_settings') {
       const c = DEFAULT_STATE.weighing_controller_settings;
@@ -645,8 +713,8 @@ export class DB {
         ['ctrl_1', c.ipAddress, c.portNumber, c.connectionType, c.timeout, c.status]);
     } else if (table === 'system_settings') {
       const s = DEFAULT_STATE.system_settings;
-      await this.run(`INSERT INTO system_settings (id, companyName, weighbridgeName, ticketTitle, ticketFooter, showRfid, showDriver, showTransporter, showCctv, accentColor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
-        ['sys_1', s.companyName, s.weighbridgeName, s.ticketTitle || null, s.ticketFooter || null, s.showRfid ? 1 : 0, s.showDriver ? 1 : 0, s.showTransporter ? 1 : 0, s.showCctv ? 1 : 0, s.accentColor || 'orange']);
+      await this.run(`INSERT INTO system_settings (id, companyName, weighbridgeName, ticketTitle, ticketFooter, showRfid, showDriver, showTransporter, showCctv, accentColor, udfConfigs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+        ['sys_1', s.companyName, s.weighbridgeName, s.ticketTitle || null, s.ticketFooter || null, s.showRfid ? 1 : 0, s.showDriver ? 1 : 0, s.showTransporter ? 1 : 0, s.showCctv ? 1 : 0, s.accentColor || 'orange', JSON.stringify(s.udfConfigs || [])]);
     } else if (table === 'audit_logs') {
       for (const item of DEFAULT_STATE.audit_logs) {
         await this.run(`INSERT INTO audit_logs (id, timestamp, username, role, action, module, details) VALUES (?, ?, ?, ?, ?, ?, ?)`, 
@@ -817,8 +885,8 @@ export class DB {
     cachedState.weighment_transactions = txs;
     this.run('DELETE FROM weighment_transactions').then(() => {
       for (const item of txs) {
-        this.run(`INSERT INTO weighment_transactions (id, transactionNo, vehicleNumber, rfidTag, customerName, materialName, transporterName, driverName, processType, firstWeight, secondWeight, netWeight, firstWeightTime, secondWeightTime, status, operatorName, remarks, entryImagePath, exitImagePath, isCancelled, cancelReason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
-          [item.id, item.transactionNo, item.vehicleNumber, item.rfidTag || null, item.customerName, item.materialName, item.transporterName, item.driverName, item.processType, item.firstWeight, item.secondWeight || null, item.netWeight, item.firstWeightTime, item.secondWeightTime || null, item.status, item.operatorName, item.remarks || null, item.entryImagePath || null, item.exitImagePath || null, item.isCancelled ? 1 : 0, item.cancelReason || null]);
+        this.run(`INSERT INTO weighment_transactions (id, transactionNo, vehicleNumber, rfidTag, customerName, materialName, transporterName, driverName, processType, firstWeight, secondWeight, netWeight, firstWeightTime, secondWeightTime, status, operatorName, remarks, entryImagePath, exitImagePath, isCancelled, cancelReason, source, destination, udf1, udf2, udf3, udf4, udf5, udf6, udf7) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.transactionNo, item.vehicleNumber, item.rfidTag || null, item.customerName, item.materialName, item.transporterName, item.driverName, item.processType, item.firstWeight, item.secondWeight || null, item.netWeight, item.firstWeightTime, item.secondWeightTime || null, item.status, item.operatorName, item.remarks || null, item.entryImagePath || null, item.exitImagePath || null, item.isCancelled ? 1 : 0, item.cancelReason || null, item.source || null, item.destination || null, item.udf1 || null, item.udf2 || null, item.udf3 || null, item.udf4 || null, item.udf5 || null, item.udf6 || null, item.udf7 || null]);
       }
     }).catch(err => console.error('[SQL ENGINE] Failed to persist transactions:', err));
   }
@@ -844,8 +912,8 @@ export class DB {
   public static saveSystemSettings(settings: SystemSettings) {
     cachedState.system_settings = settings;
     this.run('DELETE FROM system_settings').then(() => {
-      this.run(`INSERT INTO system_settings (id, companyName, weighbridgeName, ticketTitle, ticketFooter, showRfid, showDriver, showTransporter, showCctv, accentColor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
-        ['sys_1', settings.companyName, settings.weighbridgeName, settings.ticketTitle || null, settings.ticketFooter || null, settings.showRfid ? 1 : 0, settings.showDriver ? 1 : 0, settings.showTransporter ? 1 : 0, settings.showCctv ? 1 : 0, settings.accentColor || 'orange']);
+      this.run(`INSERT INTO system_settings (id, companyName, weighbridgeName, ticketTitle, ticketFooter, showRfid, showDriver, showTransporter, showCctv, accentColor, udfConfigs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+        ['sys_1', settings.companyName, settings.weighbridgeName, settings.ticketTitle || null, settings.ticketFooter || null, settings.showRfid ? 1 : 0, settings.showDriver ? 1 : 0, settings.showTransporter ? 1 : 0, settings.showCctv ? 1 : 0, settings.accentColor || 'orange', JSON.stringify(settings.udfConfigs || [])]);
     }).catch(err => console.error('[SQL ENGINE] Failed to persist system settings:', err));
   }
 

@@ -6,9 +6,10 @@ import {
 import { api } from '../utils/api';
 import { 
   Vehicle, Customer, Material, Transporter, Driver, 
-  WeighmentTransaction, WeighingControllerSettings 
+  WeighmentTransaction, WeighingControllerSettings, UserDefinedFieldConfig
 } from '../types';
 import CCTVStream from './CCTVStream';
+import SearchableSelect from './SearchableSelect';
 
 interface WeighmentScreenProps {
   onTicketSaved: (tx: WeighmentTransaction) => void;
@@ -36,6 +37,27 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
   const [selectedDriverId, setSelectedDriverId] = useState('');
   const [processType, setProcessType] = useState<'Single' | 'Standard'>('Standard');
   const [remarks, setRemarks] = useState('');
+
+  // Source & Destination State
+  const [source, setSource] = useState('');
+  const [destination, setDestination] = useState('');
+
+  // UDF Input States
+  const [udf1, setUdf1] = useState('');
+  const [udf2, setUdf2] = useState('');
+  const [udf3, setUdf3] = useState('');
+  const [udf4, setUdf4] = useState('');
+  const [udf5, setUdf5] = useState('');
+  const [udf6, setUdf6] = useState('');
+  const [udf7, setUdf7] = useState('');
+
+  // Suggestions extracted from historical transactions
+  const [historicalSources, setHistoricalSources] = useState<string[]>([]);
+  const [historicalDestinations, setHistoricalDestinations] = useState<string[]>([]);
+  const [historicalUdfs, setHistoricalUdfs] = useState<Record<string, string[]>>({});
+
+  // System settings UDF configurations
+  const [udfConfigs, setUdfConfigs] = useState<UserDefinedFieldConfig[]>([]);
   
   // Selected pending transaction for Second Weight
   const [activePendingTx, setActivePendingTx] = useState<WeighmentTransaction | null>(null);
@@ -55,14 +77,16 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
   // Synchronize master datasets
   const syncMasters = async () => {
     try {
-      const [v, c, m, t, d, p, settings] = await Promise.all([
+      const [v, c, m, t, d, p, settings, sysSettings, allTxs] = await Promise.all([
         api.getVehicles(),
         api.getCustomers(),
         api.getMaterials(),
         api.getTransporters(),
         api.getDrivers(),
         api.getPendingTransactions(),
-        api.getControllerSettings()
+        api.getControllerSettings(),
+        api.getSystemSettings(),
+        api.getTransactions()
       ]);
       setVehicles(v.filter(x => x.status === 'Active'));
       setCustomers(c.filter(x => x.status === 'Active'));
@@ -71,6 +95,24 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
       setDrivers(d.filter(x => x.status === 'Active'));
       setPendingTxs(p);
       setController(settings);
+
+      // Load UDF configurations from System Settings
+      if (sysSettings && sysSettings.udfConfigs) {
+        setUdfConfigs(sysSettings.udfConfigs);
+      }
+
+      // Extract unique previous entries to prevent retyping
+      const uniqueSources = Array.from(new Set(allTxs.map(tx => tx.source).filter(Boolean))) as string[];
+      const uniqueDestinations = Array.from(new Set(allTxs.map(tx => tx.destination).filter(Boolean))) as string[];
+      setHistoricalSources(uniqueSources);
+      setHistoricalDestinations(uniqueDestinations);
+
+      const udfSugs: Record<string, string[]> = {};
+      for (let i = 1; i <= 7; i++) {
+        const key = `udf${i}`;
+        udfSugs[key] = Array.from(new Set(allTxs.map(tx => tx[key]).filter(Boolean))) as string[];
+      }
+      setHistoricalUdfs(udfSugs);
     } catch (e: any) {
       setValidationError('Failed to sync system registries.');
     }
@@ -179,6 +221,17 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
     setSelectedDriverId(tx.driverName || '');
     setRemarks(tx.remarks || '');
 
+    // Set source, destination, and UDFs
+    setSource(tx.source || '');
+    setDestination(tx.destination || '');
+    setUdf1(tx.udf1 || '');
+    setUdf2(tx.udf2 || '');
+    setUdf3(tx.udf3 || '');
+    setUdf4(tx.udf4 || '');
+    setUdf5(tx.udf5 || '');
+    setUdf6(tx.udf6 || '');
+    setUdf7(tx.udf7 || '');
+
     setSuccessMessage(`Loaded standard ticket ${tx.transactionNo} for vehicle second weighment`);
     setTimeout(() => setSuccessMessage(''), 4000);
   };
@@ -193,8 +246,43 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
     setSelectedTransporterId('');
     setSelectedDriverId('');
     setRemarks('');
+    setSource('');
+    setDestination('');
+    setUdf1('');
+    setUdf2('');
+    setUdf3('');
+    setUdf4('');
+    setUdf5('');
+    setUdf6('');
+    setUdf7('');
     setValidationError('');
     setLookupError('');
+  };
+
+  const getUdfValue = (id: string): string => {
+    switch (id) {
+      case 'udf1': return udf1;
+      case 'udf2': return udf2;
+      case 'udf3': return udf3;
+      case 'udf4': return udf4;
+      case 'udf5': return udf5;
+      case 'udf6': return udf6;
+      case 'udf7': return udf7;
+      default: return '';
+    }
+  };
+
+  const getUdfSetter = (id: string) => {
+    switch (id) {
+      case 'udf1': return setUdf1;
+      case 'udf2': return setUdf2;
+      case 'udf3': return setUdf3;
+      case 'udf4': return setUdf4;
+      case 'udf5': return setUdf5;
+      case 'udf6': return setUdf6;
+      case 'udf7': return setUdf7;
+      default: return () => {};
+    }
   };
 
   // Save weighing transaction
@@ -227,6 +315,17 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
       return;
     }
 
+    // Validate enabled mandatory UDFs
+    for (const config of udfConfigs) {
+      if (config.enabled && config.mandatory) {
+        const val = getUdfValue(config.id);
+        if (!val || !val.trim()) {
+          setValidationError(`Field "${config.label}" is required.`);
+          return;
+        }
+      }
+    }
+
     setLoading(true);
 
     try {
@@ -249,6 +348,15 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
         processType,
         capturedWeight: liveWeight,
         remarks,
+        source,
+        destination,
+        udf1,
+        udf2,
+        udf3,
+        udf4,
+        udf5,
+        udf6,
+        udf7
       };
 
       const result = await api.saveTransaction(payload);
@@ -372,14 +480,15 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
               {/* Vehicle registration */}
               <div>
                 <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Vehicle Number *</label>
-                <select
-                  value={vehicleNumber}
-                  onChange={e => handleVehicleChange(e.target.value)}
-                  className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold uppercase focus:ring-2 focus:ring-[#F97316] outline-none"
-                >
-                  <option value="">-- Select Registered Vehicle --</option>
-                  {vehicles.map(v => <option key={v.id} value={v.vehicleNumber}>{v.vehicleNumber}</option>)}
-                </select>
+                <div className="mt-1">
+                  <SearchableSelect
+                    options={vehicles.map(v => ({ value: v.vehicleNumber, label: v.vehicleNumber, sublabel: v.rfidTag ? `RFID: ${v.rfidTag}` : undefined }))}
+                    value={vehicleNumber}
+                    onChange={handleVehicleChange}
+                    placeholder="Search or type Vehicle..."
+                    isCreatable={true}
+                  />
+                </div>
                 <div className="mt-1 text-[9px] text-slate-500 font-bold uppercase">
                   Or type vehicle number if unregistered. Tag lookup links vehicle master profiles.
                 </div>
@@ -403,6 +512,20 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                     : "Processes ticket immediately using vehicle's recorded master tare weights to calculate net cargo payload."}
                 </div>
               </div>
+
+              {/* Source / Origin */}
+              <div>
+                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Source / Origin</label>
+                <div className="mt-1">
+                  <SearchableSelect
+                    options={historicalSources.map(s => ({ value: s, label: s }))}
+                    value={source}
+                    onChange={setSource}
+                    placeholder="Select or type cargo source..."
+                    isCreatable={true}
+                  />
+                </div>
+              </div>
             </div>
 
             {/* Right Col Form */}
@@ -410,53 +533,68 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
               {/* Customer designation */}
               <div>
                 <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Customer / Company *</label>
-                <select
-                  value={selectedCustomerId}
-                  onChange={e => setSelectedCustomerId(e.target.value)}
-                  className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none text-slate-900"
-                >
-                  <option value="">-- Select Customer --</option>
-                  {customers.map(c => <option key={c.id} value={c.id}>{c.customerName}</option>)}
-                </select>
+                <div className="mt-1">
+                  <SearchableSelect
+                    options={customers.map(c => ({ value: c.id, label: c.customerName, sublabel: c.customerCode }))}
+                    value={selectedCustomerId}
+                    onChange={setSelectedCustomerId}
+                    placeholder="Search Customer..."
+                  />
+                </div>
               </div>
 
               {/* Material Classification */}
               <div>
                 <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Material Cargo Type *</label>
-                <select
-                  value={selectedMaterialId}
-                  onChange={e => setSelectedMaterialId(e.target.value)}
-                  className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none text-slate-900"
-                >
-                  <option value="">-- Select Material --</option>
-                  {materials.map(m => <option key={m.id} value={m.id}>{m.materialName} ({m.unit})</option>)}
-                </select>
+                <div className="mt-1">
+                  <SearchableSelect
+                    options={materials.map(m => ({ value: m.id, label: `${m.materialName} (${m.unit})`, sublabel: m.materialCode }))}
+                    value={selectedMaterialId}
+                    onChange={setSelectedMaterialId}
+                    placeholder="Search Material cargo..."
+                  />
+                </div>
               </div>
 
               {/* Transporter */}
               <div>
                 <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Transporter Agency</label>
-                <select
-                  value={selectedTransporterId}
-                  onChange={e => setSelectedTransporterId(e.target.value)}
-                  className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none text-slate-900"
-                >
-                  <option value="">-- Select Transporter --</option>
-                  {transporters.map(t => <option key={t.id} value={t.id}>{t.transporterName}</option>)}
-                </select>
+                <div className="mt-1">
+                  <SearchableSelect
+                    options={transporters.map(t => ({ value: t.id, label: t.transporterName, sublabel: t.transporterCode }))}
+                    value={selectedTransporterId}
+                    onChange={setSelectedTransporterId}
+                    placeholder="Search Transporter agency..."
+                  />
+                </div>
               </div>
 
               {/* Driver registry */}
               <div>
                 <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Active Driver</label>
-                <select
-                  value={selectedDriverId}
-                  onChange={e => setSelectedDriverId(e.target.value)}
-                  className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none text-slate-900"
-                >
-                  <option value="">-- Select Driver --</option>
-                  {drivers.map(d => <option key={d.id || d.driverName} value={d.id || d.driverName}>{d.driverName} ({d.transporterName})</option>)}
-                </select>
+                <div className="mt-1">
+                  <SearchableSelect
+                    options={drivers.map(d => ({ value: d.id || d.driverName, label: d.driverName, sublabel: d.transporterName }))}
+                    value={selectedDriverId}
+                    onChange={setSelectedDriverId}
+                    placeholder="Search Driver registry..."
+                    isCreatable={true}
+                  />
+                </div>
+              </div>
+
+              {/* Destination */}
+              <div>
+                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Destination</label>
+                <div className="mt-1">
+                  <SearchableSelect
+                    options={historicalDestinations.map(d => ({ value: d, label: d }))}
+                    value={destination}
+                    onChange={setDestination}
+                    placeholder="Select or type cargo destination..."
+                    isCreatable={true}
+                  />
+                </div>
               </div>
             </div>
           </div>
@@ -472,6 +610,58 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
               className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
             />
           </div>
+
+          {/* USER DEFINED FIELDS (DYNAMIC SECTION) */}
+          {udfConfigs.some(u => u.enabled) && (
+            <div className="border-t-2 border-dashed border-slate-200 pt-4 space-y-4">
+              <span className="block text-[10px] font-black text-slate-400 uppercase tracking-widest font-mono">
+                CUSTOMER SPECIFIED FIELDS / REQUIREMENTS
+              </span>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {udfConfigs.filter(u => u.enabled).map((udf) => {
+                  const val = getUdfValue(udf.id);
+                  const setVal = getUdfSetter(udf.id);
+                  const pastChoices = historicalUdfs[udf.id] || [];
+                  const combinedOptions = Array.from(new Set([...(udf.options || []), ...pastChoices]))
+                    .map(opt => ({ value: opt, label: opt }));
+
+                  return (
+                    <div key={udf.id}>
+                      <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">
+                        {udf.label} {udf.mandatory ? '*' : ''}
+                      </label>
+                      {udf.type === 'dropdown' ? (
+                        <div className="mt-1">
+                          <SearchableSelect
+                            options={combinedOptions}
+                            value={val}
+                            onChange={setVal}
+                            placeholder={`Select or type ${udf.label}...`}
+                            isCreatable={true}
+                            dataType={udf.dataType}
+                          />
+                        </div>
+                      ) : (
+                        <input
+                          type={udf.dataType === 'number' ? 'text' : 'text'} // use text to allow custom controls or numbers
+                          placeholder={`Enter ${udf.label}...`}
+                          value={val}
+                          onChange={e => {
+                            let inputVal = e.target.value;
+                            if (udf.dataType === 'number') {
+                              inputVal = inputVal.replace(/[^0-9.]/g, ''); // enforce numeric check dynamically
+                            }
+                            setVal(inputVal);
+                          }}
+                          className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+                        />
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Save Action bar */}
           <div className="pt-4 border-t-2 border-slate-950 flex items-center justify-between">

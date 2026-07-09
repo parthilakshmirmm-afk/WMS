@@ -216,6 +216,28 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
                             <td className="py-2 font-black text-slate-950">{transaction.transporterName}</td>
                           </tr>
                         )}
+                        {transaction.source && (
+                          <tr className="border-b border-slate-200">
+                            <td className="py-2 font-bold text-slate-500 w-[16.6%]">Cargo Source:</td>
+                            <td className="py-2 font-black text-slate-950">{transaction.source}</td>
+                          </tr>
+                        )}
+                        {transaction.destination && (
+                          <tr className="border-b border-slate-200">
+                            <td className="py-2 font-bold text-slate-500 w-[16.6%]">Destination:</td>
+                            <td className="py-2 font-black text-slate-950">{transaction.destination}</td>
+                          </tr>
+                        )}
+                        {systemSettings.udfConfigs && systemSettings.udfConfigs.filter(u => u.enabled).map(u => {
+                          const val = (transaction as any)[u.id];
+                          if (!val) return null;
+                          return (
+                            <tr key={u.id} className="border-b border-slate-200">
+                              <td className="py-2 font-bold text-slate-500 w-[16.6%]">{u.label}:</td>
+                              <td className="py-2 font-black text-slate-950">{val}</td>
+                            </tr>
+                          );
+                        })}
                         {transaction.remarks && (
                           <tr className="border-b border-slate-200">
                             <td className="py-2 font-bold text-slate-500">Remarks/Notes:</td>
@@ -359,6 +381,28 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
                       <span>{transaction.driverName}</span>
                     </div>
                   )}
+                  {transaction.source && (
+                    <div className="flex justify-between">
+                      <span>SOURCE:</span>
+                      <span>{transaction.source}</span>
+                    </div>
+                  )}
+                  {transaction.destination && (
+                    <div className="flex justify-between">
+                      <span>DESTINATION:</span>
+                      <span>{transaction.destination}</span>
+                    </div>
+                  )}
+                  {systemSettings.udfConfigs && systemSettings.udfConfigs.filter(u => u.enabled).map(u => {
+                    const val = (transaction as any)[u.id];
+                    if (!val) return null;
+                    return (
+                      <div key={u.id} className="flex justify-between">
+                        <span className="uppercase">{u.label}:</span>
+                        <span>{val}</span>
+                      </div>
+                    );
+                  })}
                   <div className="flex justify-between">
                     <span>OPERATOR:</span>
                     <span>{transaction.operatorName}</span>
