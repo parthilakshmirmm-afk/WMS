@@ -155,7 +155,7 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
         timeout: Number(timeout),
         status: connStatus
       });
-      setSuccessMsg('Weighing controller configuration parameters updated.');
+      setSuccessMsg('Weighing controller configuration parameters saved successfully.');
       onSettingsSaved();
       setTimeout(() => setSuccessMsg(''), 4000);
     } catch (err: any) {
@@ -264,6 +264,45 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
 
   return (
     <div className="space-y-6 text-left font-sans animate-in fade-in duration-200">
+      
+      {/* GLOBAL STATUS NOTIFICATION SYSTEM */}
+      {(successMsg || errorMsg) && (
+        <div className="space-y-2 animate-in fade-in slide-in-from-top-1 duration-200">
+          {successMsg && (
+            <div className="bg-emerald-50 border-2 border-emerald-500 text-emerald-950 rounded-xl p-4 text-xs font-bold flex items-center justify-between shadow-[4px_4px_0px_rgba(16,185,129,0.15)] font-mono">
+              <div className="flex items-center gap-2.5">
+                <span className="p-1 bg-emerald-500 rounded text-white border border-emerald-600">
+                  <Check className="w-4 h-4 font-black" />
+                </span>
+                <span className="font-sans font-black text-slate-900 uppercase tracking-wide">{successMsg}</span>
+              </div>
+              <button 
+                onClick={() => setSuccessMsg('')}
+                className="text-emerald-800 hover:text-emerald-950 font-black text-[10px] uppercase font-mono px-2.5 py-1 border border-emerald-300 hover:border-emerald-600 rounded bg-white"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+          {errorMsg && (
+            <div className="bg-rose-50 border-2 border-rose-500 text-rose-950 rounded-xl p-4 text-xs font-bold flex items-center justify-between shadow-[4px_4px_0px_rgba(239,68,68,0.15)] font-mono">
+              <div className="flex items-center gap-2.5">
+                <span className="p-1 bg-rose-500 rounded text-white border border-rose-600">
+                  <AlertTriangle className="w-4 h-4 animate-bounce" />
+                </span>
+                <span className="font-sans font-black text-slate-900 uppercase tracking-wide">{errorMsg}</span>
+              </div>
+              <button 
+                onClick={() => setErrorMsg('')}
+                className="text-rose-800 hover:text-rose-950 font-black text-[10px] uppercase font-mono px-2.5 py-1 border border-rose-300 hover:border-rose-600 rounded bg-white"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       <div id="settings-view-main" className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       
       {/* 1. WEIGHING CONTROLLER SETTINGS CARD */}
@@ -522,21 +561,7 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
           </form>
         </div>
 
-        {/* FEEDBACK & DIAGNOSTICS BANNERS */}
-        {(successMsg || errorMsg) && (
-          <div className="space-y-2 animate-in fade-in slide-in-from-top-1 duration-150">
-            {successMsg && (
-              <div className="bg-emerald-50 border-2 border-slate-950 text-emerald-950 rounded-xl p-3.5 text-xs font-bold flex items-center gap-2 shadow-[2px_2px_0px_#000]">
-                <Check className="w-4 h-4 shrink-0 text-emerald-600 font-bold" /> {successMsg}
-              </div>
-            )}
-            {errorMsg && (
-              <div className="bg-rose-50 border-2 border-slate-950 text-rose-950 rounded-xl p-3.5 text-xs font-bold flex items-center gap-2 shadow-[2px_2px_0px_#000]">
-                <AlertTriangle className="w-4 h-4 shrink-0 text-red-600 animate-bounce" /> {errorMsg}
-              </div>
-            )}
-          </div>
-        )}
+
 
         {/* DIGITAL SCALE WEIGHT CALIBRATOR CABINET */}
         <div className="bento-card-dark p-6 space-y-4 text-white">
