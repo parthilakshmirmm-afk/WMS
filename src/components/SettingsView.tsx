@@ -265,36 +265,36 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
   return (
     <div className="space-y-6 text-left font-sans animate-in fade-in duration-200">
       
-      {/* GLOBAL STATUS NOTIFICATION SYSTEM */}
+      {/* FIXED FLOATING TOAST NOTIFICATION SYSTEM */}
       {(successMsg || errorMsg) && (
-        <div className="space-y-2 animate-in fade-in slide-in-from-top-1 duration-200">
+        <div className="fixed top-6 right-6 z-[9999] max-w-sm w-full space-y-2 animate-in fade-in slide-in-from-top-4 duration-300">
           {successMsg && (
-            <div className="bg-emerald-50 border-2 border-emerald-500 text-emerald-950 rounded-xl p-4 text-xs font-bold flex items-center justify-between shadow-[4px_4px_0px_rgba(16,185,129,0.15)] font-mono">
+            <div className="bg-emerald-50 border-2 border-emerald-500 text-emerald-950 rounded-xl p-4 text-xs font-bold flex items-center justify-between shadow-[0_10px_25px_-5px_rgba(16,185,129,0.3),4px_4px_0px_rgba(16,185,129,0.15)] font-mono">
               <div className="flex items-center gap-2.5">
-                <span className="p-1 bg-emerald-500 rounded text-white border border-emerald-600">
+                <span className="p-1 bg-emerald-500 rounded text-white border border-emerald-600 shrink-0">
                   <Check className="w-4 h-4 font-black" />
                 </span>
-                <span className="font-sans font-black text-slate-900 uppercase tracking-wide">{successMsg}</span>
+                <span className="font-sans font-black text-slate-900 uppercase tracking-wide leading-tight">{successMsg}</span>
               </div>
               <button 
                 onClick={() => setSuccessMsg('')}
-                className="text-emerald-800 hover:text-emerald-950 font-black text-[10px] uppercase font-mono px-2.5 py-1 border border-emerald-300 hover:border-emerald-600 rounded bg-white"
+                className="text-emerald-800 hover:text-emerald-950 font-black text-[10px] uppercase font-mono px-2.5 py-1 border border-emerald-300 hover:border-emerald-600 rounded bg-white hover:bg-emerald-100 transition-colors shrink-0 ml-4 shadow-sm"
               >
                 Dismiss
               </button>
             </div>
           )}
           {errorMsg && (
-            <div className="bg-rose-50 border-2 border-rose-500 text-rose-950 rounded-xl p-4 text-xs font-bold flex items-center justify-between shadow-[4px_4px_0px_rgba(239,68,68,0.15)] font-mono">
+            <div className="bg-rose-50 border-2 border-rose-500 text-rose-950 rounded-xl p-4 text-xs font-bold flex items-center justify-between shadow-[0_10px_25px_-5px_rgba(239,68,68,0.3),4px_4px_0px_rgba(239,68,68,0.15)] font-mono">
               <div className="flex items-center gap-2.5">
-                <span className="p-1 bg-rose-500 rounded text-white border border-rose-600">
+                <span className="p-1 bg-rose-500 rounded text-white border border-rose-600 shrink-0">
                   <AlertTriangle className="w-4 h-4 animate-bounce" />
                 </span>
-                <span className="font-sans font-black text-slate-900 uppercase tracking-wide">{errorMsg}</span>
+                <span className="font-sans font-black text-slate-900 uppercase tracking-wide leading-tight">{errorMsg}</span>
               </div>
               <button 
                 onClick={() => setErrorMsg('')}
-                className="text-rose-800 hover:text-rose-950 font-black text-[10px] uppercase font-mono px-2.5 py-1 border border-rose-300 hover:border-rose-600 rounded bg-white"
+                className="text-rose-800 hover:text-rose-950 font-black text-[10px] uppercase font-mono px-2.5 py-1 border border-rose-300 hover:border-rose-600 rounded bg-white hover:bg-rose-100 transition-colors shrink-0 ml-4 shadow-sm"
               >
                 Dismiss
               </button>
