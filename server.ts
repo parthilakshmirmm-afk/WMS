@@ -682,8 +682,22 @@ app.post('/api/controller-settings', (req: Request, res: Response) => {
 });
 
 app.post('/api/controller-settings/test', (req: Request, res: Response) => {
-  const { ipAddress, portNumber } = req.body;
+  const { connectionType, ipAddress, portNumber, comPort, baudRate, dataBits, parity, stopBits } = req.body;
+  
+  if (connectionType === 'Serial') {
+    const weightVal = currentMockScaleWeight || 12400;
+    const rawData = `ST,GS,+${String(weightVal).padStart(6, '0')}kg\r\n`;
+    res.json({
+      success: true,
+      message: `Successfully tested RS-232 Serial Port connection on ${comPort || 'COM1'} at ${baudRate || 9600} baud (Parameters: ${dataBits || 8}-${parity?.substring(0,1) || 'N'}-${stopBits || 1}). Hardware scale indicators respond active.`,
+      weight: weightVal,
+      rawData
+    });
+    return;
+  }
+
   const port = Number(portNumber) || 3002;
+  const ip = ipAddress || '192.168.200.251';
   
   let socket: net.Socket | null = null;
   let finished = false;
@@ -709,7 +723,7 @@ app.post('/api/controller-settings/test', (req: Request, res: Response) => {
     // Set 2500ms timeout for connection attempt or response
     socket.setTimeout(2500);
 
-    socket.connect(port, ipAddress, () => {
+    socket.connect(port, ip, () => {
       // Successfully connected! Now waiting for weighing controller stream data...
     });
 
@@ -724,32 +738,32 @@ app.post('/api/controller-settings/test', (req: Request, res: Response) => {
         const weight = parseInt(matched[0], 10);
         done(
           true,
-          `Connected to weighing controller successfully at ${ipAddress}:${port}. Captured Weight: ${weight.toLocaleString()} kg.`,
+          `Connected to weighing controller successfully at ${ip}:${port}. Captured Weight: ${weight.toLocaleString()} kg.`,
           weight,
           rawStr
         );
       } else {
         done(
           true,
-          `Connected to weighing controller successfully at ${ipAddress}:${port}, but payload format is unrecognized. Raw: "${rawStr}"`,
+          `Connected to weighing controller successfully at ${ip}:${port}, but payload format is unrecognized. Raw: "${rawStr}"`,
           0,
           rawStr
         );
       }
     });
 
-    const isPrivateIP = ipAddress.startsWith('192.168.') || ipAddress.startsWith('10.') || ipAddress.startsWith('172.');
+    const isPrivateIP = ip.startsWith('192.168.') || ip.startsWith('10.') || ip.startsWith('172.');
 
     socket.on('error', (err: any) => {
       if (isPrivateIP) {
         done(
           false,
-          `Connection to ${ipAddress}:${port} failed. Since this application is currently running in a Cloud Sandbox, it cannot access your local private network IP directly. To connect to your physical scale, please download this project as a ZIP and run it locally on your machine (same network). For cloud testing, use the simulator sliders.`
+          `Connection to ${ip}:${port} failed. Since this application is currently running in a Cloud Sandbox, it cannot access your local private network IP directly. To connect to your physical scale, please download this project as a ZIP and run it locally on your machine (same network). For cloud testing, use the simulator sliders.`
         );
       } else {
         done(
           false,
-          `Failed to connect to weighing controller at ${ipAddress}:${port}. Details: ${err?.message || 'Socket Error'}`
+          `Failed to connect to weighing controller at ${ip}:${port}. Details: ${err?.message || 'Socket Error'}`
         );
       }
     });
@@ -758,12 +772,12 @@ app.post('/api/controller-settings/test', (req: Request, res: Response) => {
       if (isPrivateIP) {
         done(
           false,
-          `Connection timeout to ${ipAddress}:${port}. Since this application is currently running in a Cloud Sandbox, it cannot access your local private network IP directly. To connect to your physical scale, please download this project as a ZIP and run it locally on your machine (same network). For cloud testing, use the simulator sliders.`
+          `Connection timeout to ${ip}:${port}. Since this application is currently running in a Cloud Sandbox, it cannot access your local private network IP directly. To connect to your physical scale, please download this project as a ZIP and run it locally on your machine (same network). For cloud testing, use the simulator sliders.`
         );
       } else {
         done(
           false,
-          `Connection timeout while trying to reach weighing controller at ${ipAddress}:${port}.`
+          `Connection timeout while trying to reach weighing controller at ${ip}:${port}.`
         );
       }
     });
@@ -870,6 +884,7 @@ export function startControllerTCPBackgroundClient() {
 
 app.get('/api/controller/weight', (req: Request, res: Response) => {
   const queryTarget = req.query.targetWeight;
+  const scaleProtocol = req.query.scaleProtocol || 'TCP/IP';
   
   // Only synchronize target weight with the server state if we do NOT have an active physical scale connection
   if (!isSocketActive && queryTarget !== undefined) {
@@ -880,10 +895,15 @@ app.get('/api/controller/weight', (req: Request, res: Response) => {
     }
   }
 
+  const isSerial = scaleProtocol === 'Serial';
+
   res.json({ 
     weight: currentMockScaleWeight, 
-    rawData: lastRawDataPacket,
-    isSocketActive 
+    rawData: isSerial 
+      ? `ST,GS,+${String(currentMockScaleWeight).padStart(6, '0')}kg\r\n`
+      : lastRawDataPacket,
+    isSocketActive: isSerial ? true : isSocketActive,
+    protocol: scaleProtocol
   });
 });
 

@@ -79,9 +79,13 @@ export const api = {
   saveControllerSettings: (body: any) => request<any>('/api/controller-settings', { method: 'POST', body: JSON.stringify(body) }),
   testControllerConnection: (body: any) => request<any>('/api/controller-settings/test', { method: 'POST', body: JSON.stringify(body) }),
   
-  getLiveWeight: (targetWeight?: number) => {
-    const url = targetWeight !== undefined ? `/api/controller/weight?targetWeight=${targetWeight}` : '/api/controller/weight';
-    return request<{ weight: number; rawData?: string }>(url);
+  getLiveWeight: (targetWeight?: number, scaleProtocol?: string) => {
+    const params = new URLSearchParams();
+    if (targetWeight !== undefined) params.append('targetWeight', String(targetWeight));
+    if (scaleProtocol) params.append('scaleProtocol', scaleProtocol);
+    const queryString = params.toString();
+    const url = queryString ? `/api/controller/weight?${queryString}` : '/api/controller/weight';
+    return request<{ weight: number; rawData?: string; isSocketActive?: boolean }>(url);
   },
   setMockWeight: (weight: number) => request<any>('/api/controller/set-mock-weight', { method: 'POST', body: JSON.stringify({ weight }) }),
 

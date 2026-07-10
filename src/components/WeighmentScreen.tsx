@@ -67,6 +67,20 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
   const [targetWeight, setTargetWeight] = useState(0); // Simulator target
   const [isStable, setIsStable] = useState(true);
   const [isPhysicalScaleConnected, setIsPhysicalScaleConnected] = useState(false);
+  const [selectedScaleProtocol, setSelectedScaleProtocol] = useState<'TCP/IP' | 'Serial'>('TCP/IP');
+
+  // Automated Scale Weight Simulation based on active vehicle & weighment mode
+  useEffect(() => {
+    let mockWeight = 0;
+    if (vehicleNumber) {
+      const matchedVehicle = vehicles.find(v => v.vehicleNumber === vehicleNumber);
+      const baseTare = matchedVehicle ? matchedVehicle.tareWeight : 8500;
+      mockWeight = activePendingTx ? baseTare : baseTare + 16000;
+    }
+    
+    setTargetWeight(mockWeight);
+    api.setMockWeight(mockWeight).catch(() => {});
+  }, [vehicleNumber, activePendingTx, vehicles]);
   
   // Screen state
   const [loading, setLoading] = useState(false);
@@ -95,6 +109,9 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
       setDrivers(d.filter(x => x.status === 'Active'));
       setPendingTxs(p);
       setController(settings);
+      if (settings && (settings.connectionType === 'Serial' || settings.connectionType === 'TCP/IP')) {
+        setSelectedScaleProtocol(settings.connectionType as 'TCP/IP' | 'Serial');
+      }
 
       // Load UDF configurations from System Settings
       if (sysSettings && sysSettings.udfConfigs) {
@@ -128,7 +145,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
     
     const fetchWeight = async () => {
       try {
-        const res = await api.getLiveWeight(targetWeight);
+        const res = await api.getLiveWeight(targetWeight, selectedScaleProtocol);
         setLiveWeight(res.weight);
         setIsStable(Math.random() > 0.1); // 90% stability simulation
         setIsPhysicalScaleConnected(!!(res as any).isSocketActive);
@@ -139,7 +156,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
 
     timer = setInterval(fetchWeight, 1000);
     return () => clearInterval(timer);
-  }, [targetWeight]);
+  }, [targetWeight, selectedScaleProtocol]);
 
   const hasWritePrivilege = () => {
     return userPrivileges.includes('create_transaction');
@@ -377,12 +394,6 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
     }
   };
 
-  // Adjust simulation weight targets
-  const handleSetTargetWeight = async (weight: number) => {
-    setTargetWeight(weight);
-    await api.setMockWeight(weight);
-  };
-
   return (
     <div id="weighing-screen" className="grid grid-cols-1 xl:grid-cols-3 gap-6 font-sans">
       
@@ -400,9 +411,40 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
             </span>
             <div className="text-xs text-slate-400 font-bold uppercase font-mono">
               Hardware: <span className={isPhysicalScaleConnected ? "text-emerald-400" : "text-amber-500 animate-pulse"}>
-                {isPhysicalScaleConnected ? "TCP/IP ACTIVE SCALE STREAM" : "CLOUD RUN LAN SIMULATOR FALLBACK"}
+                {isPhysicalScaleConnected 
+                  ? `${selectedScaleProtocol} ACTIVE SCALE STREAM` 
+                  : `CLOUD RUN ${selectedScaleProtocol} SIMULATOR`}
               </span>
             </div>
+            
+            <div className="flex flex-wrap items-center gap-2.5 mt-2.5 z-10 relative">
+              <span className="text-[10px] font-black text-slate-400 uppercase font-mono">Active Scale Channel:</span>
+              <div className="inline-flex bg-slate-900 border border-slate-800 p-0.5 rounded-lg">
+                <button
+                  type="button"
+                  onClick={() => setSelectedScaleProtocol('TCP/IP')}
+                  className={`px-2.5 py-1 text-[9px] font-black uppercase font-mono rounded-md transition-all ${
+                    selectedScaleProtocol === 'TCP/IP'
+                      ? 'bg-[#F97316] text-white shadow-sm'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  TCP/IP Port
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedScaleProtocol('Serial')}
+                  className={`px-2.5 py-1 text-[9px] font-black uppercase font-mono rounded-md transition-all ${
+                    selectedScaleProtocol === 'Serial'
+                      ? 'bg-[#F97316] text-white shadow-sm'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Serial COM
+                </button>
+              </div>
+            </div>
+
             {activePendingTx && (
               <div className="text-[10px] bg-amber-950 border-2 border-amber-500/50 px-2 py-1 rounded text-amber-300 font-bold uppercase mt-2 max-w-fit font-mono shadow-[2px_2px_0px_#000]">
                 SECOND WEIGHT MODE // FIRST: {activePendingTx.firstWeight.toLocaleString()} kg
@@ -717,76 +759,6 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
 
       {/* Weighbridge simulator + Pending siding (Right Column) */}
       <div className="space-y-6">
-        
-        {/* PHYSICAL WEIGHT SIMULATOR PANEL */}
-        <div className="bento-card-dark bg-slate-900 p-5 space-y-4">
-          <div className="border-b-2 border-slate-950 pb-2.5 flex items-center gap-2 text-xs font-black text-slate-100 uppercase tracking-widest font-mono">
-            <Sliders className="w-4 h-4 text-[#F97316]" /> Scale Simulation Cabinet
-          </div>
-          <p className="text-[11px] font-semibold text-slate-400 leading-relaxed font-sans">
-            Since there is no physical serial connection inside the cloud container, use these toggles to mock heavy scale readings.
-          </p>
-
-          {/* Quick Weights buttons */}
-          <div className="space-y-3">
-            <label className="block text-[10px] font-mono font-black text-slate-500 uppercase">Pre-Loaded Scale Presets (kg)</label>
-            <div className="grid grid-cols-3 gap-2">
-              <button 
-                onClick={() => handleSetTargetWeight(0)}
-                className={`py-1.5 rounded border-2 border-slate-950 text-xs font-mono font-bold tracking-wider transition-all ${targetWeight === 0 ? 'bg-[#F97316] text-white shadow-[2px_2px_0px_rgba(0,0,0,0.5)]' : 'bg-slate-800 text-slate-300 hover:bg-slate-750 shadow-[2px_2px_0px_rgba(0,0,0,0.5)]'}`}
-              >
-                0 kg (Empty)
-              </button>
-              <button 
-                onClick={() => handleSetTargetWeight(8500)}
-                className={`py-1.5 rounded border-2 border-slate-950 text-xs font-mono font-bold tracking-wider transition-all ${targetWeight === 8500 ? 'bg-[#F97316] text-white shadow-[2px_2px_0px_rgba(0,0,0,0.5)]' : 'bg-slate-800 text-slate-300 hover:bg-slate-750 shadow-[2px_2px_0px_rgba(0,0,0,0.5)]'}`}
-              >
-                8,500 kg
-              </button>
-              <button 
-                onClick={() => handleSetTargetWeight(14500)}
-                className={`py-1.5 rounded border-2 border-slate-950 text-xs font-mono font-bold tracking-wider transition-all ${targetWeight === 14500 ? 'bg-[#F97316] text-white shadow-[2px_2px_0px_rgba(0,0,0,0.5)]' : 'bg-slate-800 text-slate-300 hover:bg-slate-750 shadow-[2px_2px_0px_rgba(0,0,0,0.5)]'}`}
-              >
-                14,500 kg
-              </button>
-              <button 
-                onClick={() => handleSetTargetWeight(24500)}
-                className={`py-1.5 rounded border-2 border-slate-950 text-xs font-mono font-bold tracking-wider transition-all ${targetWeight === 24500 ? 'bg-[#F97316] text-white shadow-[2px_2px_0px_rgba(0,0,0,0.5)]' : 'bg-slate-800 text-slate-300 hover:bg-slate-750 shadow-[2px_2px_0px_rgba(0,0,0,0.5)]'}`}
-              >
-                24,500 kg
-              </button>
-              <button 
-                onClick={() => handleSetTargetWeight(32400)}
-                className={`py-1.5 rounded border-2 border-slate-950 text-xs font-mono font-bold tracking-wider transition-all ${targetWeight === 32400 ? 'bg-[#F97316] text-white shadow-[2px_2px_0px_rgba(0,0,0,0.5)]' : 'bg-slate-800 text-slate-300 hover:bg-slate-750 shadow-[2px_2px_0px_rgba(0,0,0,0.5)]'}`}
-              >
-                32,400 kg
-              </button>
-              <button 
-                onClick={() => handleSetTargetWeight(41800)}
-                className={`py-1.5 rounded border-2 border-slate-950 text-xs font-mono font-bold tracking-wider transition-all ${targetWeight === 41800 ? 'bg-[#F97316] text-white shadow-[2px_2px_0px_rgba(0,0,0,0.5)]' : 'bg-slate-800 text-slate-300 hover:bg-slate-750 shadow-[2px_2px_0px_rgba(0,0,0,0.5)]'}`}
-              >
-                41,800 kg
-              </button>
-            </div>
-          </div>
-
-          {/* Slider custom control */}
-          <div className="space-y-2 pt-1 font-mono">
-            <div className="flex justify-between text-[10px] font-bold text-slate-400">
-              <span>MOCK SLIDER:</span>
-              <span className="font-bold text-[#F97316]">{targetWeight.toLocaleString()} kg</span>
-            </div>
-            <input 
-              type="range" 
-              min="0" 
-              max="50000" 
-              step="500"
-              value={targetWeight}
-              onChange={e => handleSetTargetWeight(Number(e.target.value))}
-              className="w-full accent-[#F97316] bg-slate-800 h-1 rounded cursor-pointer"
-            />
-          </div>
-        </div>
 
         {/* PENDING VEHICLES SIDELINE LIST */}
         <div className="bento-card p-5 bg-white space-y-4">

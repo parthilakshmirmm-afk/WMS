@@ -17,6 +17,11 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
   const [connectionType, setConnectionType] = useState<'TCP/IP' | 'Serial' | 'USB'>('TCP/IP');
   const [timeout, setTimeoutVal] = useState(3000);
   const [connStatus, setConnStatus] = useState<'Connected' | 'Disconnected' | 'Connecting'>('Disconnected');
+  const [comPort, setComPort] = useState('COM1');
+  const [baudRate, setBaudRate] = useState(9600);
+  const [dataBits, setDataBits] = useState(8);
+  const [parity, setParity] = useState<'None' | 'Even' | 'Odd'>('None');
+  const [stopBits, setStopBits] = useState(1);
 
   // Company Settings State
   const [companyName, setCompanyName] = useState('DG Minerals & Cement Corp');
@@ -66,6 +71,11 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
       setPortNumber(ctrl.portNumber);
       setConnectionType(ctrl.connectionType);
       setTimeoutVal(ctrl.timeout);
+      if (ctrl.comPort) setComPort(ctrl.comPort);
+      if (ctrl.baudRate) setBaudRate(ctrl.baudRate);
+      if (ctrl.dataBits) setDataBits(ctrl.dataBits);
+      if (ctrl.parity) setParity(ctrl.parity);
+      if (ctrl.stopBits) setStopBits(ctrl.stopBits);
       
       if ((scale as any).isSocketActive) {
         setConnStatus('Connected');
@@ -153,7 +163,12 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
         portNumber: Number(portNumber),
         connectionType,
         timeout: Number(timeout),
-        status: connStatus
+        status: connStatus,
+        comPort,
+        baudRate: Number(baudRate),
+        dataBits: Number(dataBits),
+        parity,
+        stopBits: Number(stopBits)
       });
       setSuccessMsg('Weighing controller configuration parameters saved successfully.');
       onSettingsSaved();
@@ -173,7 +188,16 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
     setTestWeight(null);
     setTestRawData(null);
     try {
-      const result = await api.testControllerConnection({ ipAddress, portNumber });
+      const result = await api.testControllerConnection({ 
+        connectionType,
+        ipAddress, 
+        portNumber,
+        comPort,
+        baudRate: Number(baudRate),
+        dataBits: Number(dataBits),
+        parity,
+        stopBits: Number(stopBits)
+      });
       if (result.success) {
         setConnStatus('Connected');
         setSuccessMsg(result.message);
@@ -351,43 +375,46 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
         )}
 
         <form onSubmit={handleSaveControllerSettings} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">IP Address *</label>
-              <input 
-                type="text" 
-                required
-                placeholder="192.168.1.100"
-                value={ipAddress}
-                onChange={e => setIpAddress(e.target.value)}
-                className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-mono font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
-              />
-            </div>
-            <div>
-              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Port Number *</label>
-              <input 
-                type="number" 
-                required
-                placeholder="8001"
-                value={portNumber || ''}
-                onChange={e => setPortNumber(Number(e.target.value))}
-                className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-mono font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
-              />
-            </div>
+          <div>
+            <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Active Connection Protocol</label>
+            <select
+              value={connectionType}
+              onChange={e => setConnectionType(e.target.value as 'TCP/IP' | 'Serial' | 'USB')}
+              className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+            >
+              <option value="TCP/IP">TCP/IP Network Socket</option>
+              <option value="Serial">RS-232 Serial COM Port</option>
+              <option value="USB">USB Serial Bridge</option>
+            </select>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
-            <div>
-              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Connection Type</label>
-              <select
-                value={connectionType}
-                onChange={e => setConnectionType(e.target.value as 'TCP/IP' | 'Serial' | 'USB')}
-                className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
-              >
-                <option value="TCP/IP">TCP/IP Socket</option>
-                <option value="Serial">RS-232 Serial Port</option>
-                <option value="USB">USB Serial Bridge</option>
-              </select>
+          <div className="border-t border-slate-150 pt-3.5 space-y-3.5">
+            <h3 className="text-[10px] font-black text-[#F97316] uppercase tracking-wider font-mono flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-[#F97316] animate-pulse inline-block"></span> TCP/IP Protocol Parameters
+            </h3>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">IP Address *</label>
+                <input 
+                  type="text" 
+                  required
+                  placeholder="192.168.1.100"
+                  value={ipAddress}
+                  onChange={e => setIpAddress(e.target.value)}
+                  className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-mono font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Port Number *</label>
+                <input 
+                  type="number" 
+                  required
+                  placeholder="8001"
+                  value={portNumber || ''}
+                  onChange={e => setPortNumber(Number(e.target.value))}
+                  className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-mono font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+                />
+              </div>
             </div>
             <div>
               <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Response Timeout (ms)</label>
@@ -398,6 +425,83 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
                 onChange={e => setTimeoutVal(Number(e.target.value))}
                 className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-mono font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
               />
+            </div>
+          </div>
+
+          <div className="border-t border-slate-150 pt-3.5 space-y-3.5">
+            <h3 className="text-[10px] font-black text-[#F97316] uppercase tracking-wider font-mono flex items-center gap-1.5">
+              <span className="w-2 h-2 rounded-full bg-[#F97316] animate-pulse inline-block"></span> Serial Port COM Parameters
+            </h3>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">COM Port *</label>
+                <select
+                  value={comPort}
+                  onChange={e => setComPort(e.target.value)}
+                  className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-mono font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+                >
+                  <option value="COM1">COM1</option>
+                  <option value="COM2">COM2</option>
+                  <option value="COM3">COM3</option>
+                  <option value="COM4">COM4</option>
+                  <option value="COM5">COM5</option>
+                  <option value="/dev/ttyS0">/dev/ttyS0</option>
+                  <option value="/dev/ttyUSB0">/dev/ttyUSB0</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Baud Rate *</label>
+                <select
+                  value={baudRate}
+                  onChange={e => setBaudRate(Number(e.target.value))}
+                  className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-mono font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+                >
+                  <option value="2400">2400 bps</option>
+                  <option value="4800">4800 bps</option>
+                  <option value="9600">9600 bps</option>
+                  <option value="19200">19200 bps</option>
+                  <option value="38400">38400 bps</option>
+                  <option value="57600">57600 bps</option>
+                  <option value="115200">115200 bps</option>
+                </select>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[9px] font-black text-slate-500 uppercase tracking-wider font-mono">Data Bits</label>
+                <select
+                  value={dataBits}
+                  onChange={e => setDataBits(Number(e.target.value))}
+                  className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-mono font-bold focus:ring-2 focus:ring-[#F97316] outline-none animate-none"
+                >
+                  <option value="7">7 Bits</option>
+                  <option value="8">8 Bits</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[9px] font-black text-slate-500 uppercase tracking-wider font-mono">Parity</label>
+                <select
+                  value={parity}
+                  onChange={e => setParity(e.target.value as any)}
+                  className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-mono font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+                >
+                  <option value="None">None</option>
+                  <option value="Even">Even</option>
+                  <option value="Odd">Odd</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[9px] font-black text-slate-500 uppercase tracking-wider font-mono">Stop Bits</label>
+                <select
+                  value={stopBits}
+                  onChange={e => setStopBits(Number(e.target.value))}
+                  className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-mono font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+                >
+                  <option value="1">1</option>
+                  <option value="1.5">1.5</option>
+                  <option value="2">2</option>
+                </select>
+              </div>
             </div>
           </div>
 

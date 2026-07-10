@@ -168,7 +168,12 @@ const DEFAULT_STATE: DBState = {
     portNumber: 3002,
     connectionType: 'TCP/IP',
     timeout: 3000,
-    status: 'Connected'
+    status: 'Connected',
+    comPort: 'COM1',
+    baudRate: 9600,
+    dataBits: 8,
+    parity: 'None',
+    stopBits: 1
   },
   system_settings: {
     companyName: 'DG Cement & Minerals Corp',
@@ -371,7 +376,12 @@ export class DB {
         portNumber INT,
         connectionType VARCHAR(50),
         timeout INT,
-        status VARCHAR(50)
+        status VARCHAR(50),
+        comPort VARCHAR(50),
+        baudRate INT,
+        dataBits INT,
+        parity VARCHAR(50),
+        stopBits INT
       )`,
       `CREATE TABLE IF NOT EXISTS system_settings (
         id VARCHAR(50) PRIMARY KEY,
@@ -505,7 +515,12 @@ export class DB {
           portNumber INTEGER,
           connectionType TEXT,
           timeout INTEGER,
-          status TEXT
+          status TEXT,
+          comPort TEXT,
+          baudRate INTEGER,
+          dataBits INTEGER,
+          parity TEXT,
+          stopBits INTEGER
         )`);
         sqliteDB?.run(`CREATE TABLE IF NOT EXISTS system_settings (
           id TEXT PRIMARY KEY,
@@ -571,6 +586,27 @@ export class DB {
       console.log(`[Migration] Column "udfConfigs" added to system_settings.`);
     } catch (err) {
       // Already exists
+    }
+
+    const controllerCols = [
+      { name: 'comPort', type: 'TEXT' },
+      { name: 'baudRate', type: 'INTEGER' },
+      { name: 'dataBits', type: 'INTEGER' },
+      { name: 'parity', type: 'TEXT' },
+      { name: 'stopBits', type: 'INTEGER' }
+    ];
+
+    for (const col of controllerCols) {
+      try {
+        if (isMySQL) {
+          await this.run(`ALTER TABLE weighing_controller_settings ADD COLUMN ${col.name} ${col.type === 'INTEGER' ? 'INT' : 'VARCHAR(50)'} NULL`);
+        } else {
+          await this.run(`ALTER TABLE weighing_controller_settings ADD COLUMN ${col.name} ${col.type} NULL`);
+        }
+        console.log(`[Migration] Column "${col.name}" added to weighing_controller_settings.`);
+      } catch (err) {
+        // Column probably already exists, which is fine
+      }
     }
   }
 
@@ -899,8 +935,20 @@ export class DB {
   public static saveControllerSettings(settings: WeighingControllerSettings) {
     cachedState.weighing_controller_settings = settings;
     this.run('DELETE FROM weighing_controller_settings').then(() => {
-      this.run(`INSERT INTO weighing_controller_settings (id, ipAddress, portNumber, connectionType, timeout, status) VALUES (?, ?, ?, ?, ?, ?)`, 
-        ['ctrl_1', settings.ipAddress, settings.portNumber, settings.connectionType, settings.timeout, settings.status]);
+      this.run(`INSERT INTO weighing_controller_settings (id, ipAddress, portNumber, connectionType, timeout, status, comPort, baudRate, dataBits, parity, stopBits) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+        [
+          'ctrl_1', 
+          settings.ipAddress, 
+          settings.portNumber, 
+          settings.connectionType, 
+          settings.timeout, 
+          settings.status,
+          settings.comPort || 'COM1',
+          settings.baudRate || 9600,
+          settings.dataBits || 8,
+          settings.parity || 'None',
+          settings.stopBits || 1
+        ]);
     }).catch(err => console.error('[SQL ENGINE] Failed to persist controller settings:', err));
   }
 

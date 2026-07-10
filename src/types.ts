@@ -111,6 +111,11 @@ export interface WeighingControllerSettings {
   connectionType: 'TCP/IP' | 'Serial' | 'USB';
   timeout: number;
   status: 'Connected' | 'Disconnected' | 'Connecting';
+  comPort?: string;
+  baudRate?: number;
+  dataBits?: number;
+  parity?: 'None' | 'Even' | 'Odd';
+  stopBits?: number;
 }
 
 export interface UserDefinedFieldConfig {
