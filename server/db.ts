@@ -173,7 +173,14 @@ const DEFAULT_STATE: DBState = {
     baudRate: 9600,
     dataBits: 8,
     parity: 'None',
-    stopBits: 1
+    stopBits: 1,
+    parsingMode: 'Auto',
+    packetLength: 18,
+    weightStart: 1,
+    weightLength: 6,
+    statusPosition: 15,
+    stableChar: 'S',
+    unstableChar: 'M'
   },
   system_settings: {
     companyName: 'DG Cement & Minerals Corp',
@@ -381,7 +388,14 @@ export class DB {
         baudRate INT,
         dataBits INT,
         parity VARCHAR(50),
-        stopBits INT
+        stopBits INT,
+        parsingMode VARCHAR(50),
+        packetLength INT,
+        weightStart INT,
+        weightLength INT,
+        statusPosition INT,
+        stableChar VARCHAR(50),
+        unstableChar VARCHAR(50)
       )`,
       `CREATE TABLE IF NOT EXISTS system_settings (
         id VARCHAR(50) PRIMARY KEY,
@@ -520,7 +534,14 @@ export class DB {
           baudRate INTEGER,
           dataBits INTEGER,
           parity TEXT,
-          stopBits INTEGER
+          stopBits INTEGER,
+          parsingMode TEXT,
+          packetLength INTEGER,
+          weightStart INTEGER,
+          weightLength INTEGER,
+          statusPosition INTEGER,
+          stableChar TEXT,
+          unstableChar TEXT
         )`);
         sqliteDB?.run(`CREATE TABLE IF NOT EXISTS system_settings (
           id TEXT PRIMARY KEY,
@@ -593,7 +614,14 @@ export class DB {
       { name: 'baudRate', type: 'INTEGER' },
       { name: 'dataBits', type: 'INTEGER' },
       { name: 'parity', type: 'TEXT' },
-      { name: 'stopBits', type: 'INTEGER' }
+      { name: 'stopBits', type: 'INTEGER' },
+      { name: 'parsingMode', type: 'TEXT' },
+      { name: 'packetLength', type: 'INTEGER' },
+      { name: 'weightStart', type: 'INTEGER' },
+      { name: 'weightLength', type: 'INTEGER' },
+      { name: 'statusPosition', type: 'INTEGER' },
+      { name: 'stableChar', type: 'TEXT' },
+      { name: 'unstableChar', type: 'TEXT' }
     ];
 
     for (const col of controllerCols) {
@@ -745,8 +773,27 @@ export class DB {
       }
     } else if (table === 'weighing_controller_settings') {
       const c = DEFAULT_STATE.weighing_controller_settings;
-      await this.run(`INSERT INTO weighing_controller_settings (id, ipAddress, portNumber, connectionType, timeout, status) VALUES (?, ?, ?, ?, ?, ?)`, 
-        ['ctrl_1', c.ipAddress, c.portNumber, c.connectionType, c.timeout, c.status]);
+      await this.run(`INSERT INTO weighing_controller_settings (id, ipAddress, portNumber, connectionType, timeout, status, comPort, baudRate, dataBits, parity, stopBits, parsingMode, packetLength, weightStart, weightLength, statusPosition, stableChar, unstableChar) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+        [
+          'ctrl_1', 
+          c.ipAddress, 
+          c.portNumber, 
+          c.connectionType, 
+          c.timeout, 
+          c.status,
+          c.comPort || 'COM1',
+          c.baudRate || 9600,
+          c.dataBits || 8,
+          c.parity || 'None',
+          c.stopBits || 1,
+          c.parsingMode || 'Auto',
+          c.packetLength || 18,
+          c.weightStart || 1,
+          c.weightLength || 6,
+          c.statusPosition || 15,
+          c.stableChar || 'S',
+          c.unstableChar || 'M'
+        ]);
     } else if (table === 'system_settings') {
       const s = DEFAULT_STATE.system_settings;
       await this.run(`INSERT INTO system_settings (id, companyName, weighbridgeName, ticketTitle, ticketFooter, showRfid, showDriver, showTransporter, showCctv, accentColor, udfConfigs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
@@ -935,7 +982,7 @@ export class DB {
   public static saveControllerSettings(settings: WeighingControllerSettings) {
     cachedState.weighing_controller_settings = settings;
     this.run('DELETE FROM weighing_controller_settings').then(() => {
-      this.run(`INSERT INTO weighing_controller_settings (id, ipAddress, portNumber, connectionType, timeout, status, comPort, baudRate, dataBits, parity, stopBits) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+      this.run(`INSERT INTO weighing_controller_settings (id, ipAddress, portNumber, connectionType, timeout, status, comPort, baudRate, dataBits, parity, stopBits, parsingMode, packetLength, weightStart, weightLength, statusPosition, stableChar, unstableChar) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
         [
           'ctrl_1', 
           settings.ipAddress, 
@@ -947,7 +994,14 @@ export class DB {
           settings.baudRate || 9600,
           settings.dataBits || 8,
           settings.parity || 'None',
-          settings.stopBits || 1
+          settings.stopBits || 1,
+          settings.parsingMode || 'Auto',
+          settings.packetLength || 18,
+          settings.weightStart || 1,
+          settings.weightLength || 6,
+          settings.statusPosition || 15,
+          settings.stableChar || 'S',
+          settings.unstableChar || 'M'
         ]);
     }).catch(err => console.error('[SQL ENGINE] Failed to persist controller settings:', err));
   }

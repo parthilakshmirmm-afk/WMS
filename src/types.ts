@@ -116,6 +116,13 @@ export interface WeighingControllerSettings {
   dataBits?: number;
   parity?: 'None' | 'Even' | 'Odd';
   stopBits?: number;
+  parsingMode?: 'Auto' | 'Positional';
+  packetLength?: number;
+  weightStart?: number;
+  weightLength?: number;
+  statusPosition?: number;
+  stableChar?: string;
+  unstableChar?: string;
 }
 
 export interface UserDefinedFieldConfig {

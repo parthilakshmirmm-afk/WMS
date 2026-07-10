@@ -23,6 +23,21 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
   const [parity, setParity] = useState<'None' | 'Even' | 'Odd'>('None');
   const [stopBits, setStopBits] = useState(1);
 
+  // Stream Parser Configuration State
+  const [parsingMode, setParsingMode] = useState<'Auto' | 'Positional'>('Auto');
+  const [packetLength, setPacketLength] = useState(18);
+  const [weightStart, setWeightStart] = useState(1);
+  const [weightLength, setWeightLength] = useState(6);
+  const [statusPosition, setStatusPosition] = useState(15);
+  const [stableChar, setStableChar] = useState('S');
+  const [unstableChar, setUnstableChar] = useState('M');
+
+  // Interactive Custom Parse Tool state
+  const [customTestString, setCustomTestString] = useState('<STX>12420 kg, S<ETX><CR><LF>');
+  const [parsedResultWeight, setParsedResultWeight] = useState<number | null>(null);
+  const [parsedResultStable, setParsedResultStable] = useState<boolean | null>(null);
+  const [parsedResultMsg, setParsedResultMsg] = useState('');
+
   // Company Settings State
   const [companyName, setCompanyName] = useState('DG Minerals & Cement Corp');
   const [weighbridgeName, setWeighbridgeName] = useState('Weighbridge Gate No. 1');
@@ -76,6 +91,13 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
       if (ctrl.dataBits) setDataBits(ctrl.dataBits);
       if (ctrl.parity) setParity(ctrl.parity);
       if (ctrl.stopBits) setStopBits(ctrl.stopBits);
+      if (ctrl.parsingMode) setParsingMode(ctrl.parsingMode);
+      if (ctrl.packetLength !== undefined) setPacketLength(ctrl.packetLength);
+      if (ctrl.weightStart !== undefined) setWeightStart(ctrl.weightStart);
+      if (ctrl.weightLength !== undefined) setWeightLength(ctrl.weightLength);
+      if (ctrl.statusPosition !== undefined) setStatusPosition(ctrl.statusPosition);
+      if (ctrl.stableChar) setStableChar(ctrl.stableChar);
+      if (ctrl.unstableChar) setUnstableChar(ctrl.unstableChar);
       
       if ((scale as any).isSocketActive) {
         setConnStatus('Connected');
@@ -168,7 +190,14 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
         baudRate: Number(baudRate),
         dataBits: Number(dataBits),
         parity,
-        stopBits: Number(stopBits)
+        stopBits: Number(stopBits),
+        parsingMode,
+        packetLength: Number(packetLength),
+        weightStart: Number(weightStart),
+        weightLength: Number(weightLength),
+        statusPosition: Number(statusPosition),
+        stableChar,
+        unstableChar
       });
       setSuccessMsg('Weighing controller configuration parameters saved successfully.');
       onSettingsSaved();
@@ -217,6 +246,36 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
       setErrorMsg(err.message || 'Connection test failed.');
     } finally {
       setTestingConnection(false);
+    }
+  };
+
+  // Live test dynamic weighing parser formats
+  const handleTestStringParse = async () => {
+    try {
+      setParsedResultMsg('Parsing...');
+      setParsedResultWeight(null);
+      setParsedResultStable(null);
+      
+      const res = await api.testControllerConnection({
+        testString: customTestString,
+        parsingMode,
+        packetLength: Number(packetLength),
+        weightStart: Number(weightStart),
+        weightLength: Number(weightLength),
+        statusPosition: Number(statusPosition),
+        stableChar,
+        unstableChar
+      });
+      
+      if (res.success) {
+        setParsedResultWeight(res.weight);
+        setParsedResultStable(res.isStable);
+        setParsedResultMsg(res.message);
+      } else {
+        setParsedResultMsg('Failed: ' + res.message);
+      }
+    } catch (err: any) {
+      setParsedResultMsg('Parsing Error: ' + (err.message || err));
     }
   };
 
@@ -502,6 +561,212 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
                   <option value="2">2</option>
                 </select>
               </div>
+            </div>
+          </div>
+
+          {/* STREAM PARSING CONFIGURATION SECTION */}
+          <div className="border-t border-slate-150 pt-3.5 space-y-3.5">
+            <h3 className="text-[10px] font-black text-[#F97316] uppercase tracking-wider font-mono flex items-center gap-1.5">
+              <Sliders className="w-4 h-4 text-[#F97316]" /> Data Stream Format Parser
+            </h3>
+            <p className="text-[10px] font-medium text-slate-500 font-sans leading-relaxed">
+              Weighing indicators send continuous data streams. Choose standard smart auto-detection, or define custom positional character offsets for proprietary indicator data packages (RS-232 / TCP-IP).
+            </p>
+
+            <div>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Parser Mode</label>
+              <div className="grid grid-cols-2 gap-2 mt-1">
+                <button
+                  type="button"
+                  onClick={() => setParsingMode('Auto')}
+                  className={`py-2 text-[10px] font-black uppercase font-mono rounded-lg border-2 transition-all ${
+                    parsingMode === 'Auto'
+                      ? 'bg-slate-900 border-slate-950 text-[#F97316]'
+                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  Smart Auto-Detect
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setParsingMode('Positional')}
+                  className={`py-2 text-[10px] font-black uppercase font-mono rounded-lg border-2 transition-all ${
+                    parsingMode === 'Positional'
+                      ? 'bg-slate-900 border-slate-950 text-[#F97316]'
+                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                  }`}
+                >
+                  Custom Position-Based
+                </button>
+              </div>
+            </div>
+
+            {parsingMode === 'Positional' && (
+              <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-3.5 animate-in slide-in-from-top-2 duration-200">
+                <div className="grid grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 uppercase font-mono">Weight Start Position *</label>
+                    <input
+                      type="number"
+                      min="1"
+                      required
+                      value={weightStart}
+                      onChange={e => setWeightStart(Number(e.target.value))}
+                      className="mt-1 w-full p-2 bg-white border border-slate-300 rounded text-xs font-mono font-bold"
+                    />
+                    <span className="text-[9px] text-slate-400 font-sans block mt-0.5">1-indexed character start index</span>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 uppercase font-mono">Weight Character Length *</label>
+                    <input
+                      type="number"
+                      min="1"
+                      required
+                      value={weightLength}
+                      onChange={e => setWeightLength(Number(e.target.value))}
+                      className="mt-1 w-full p-2 bg-white border border-slate-300 rounded text-xs font-mono font-bold"
+                    />
+                    <span className="text-[9px] text-slate-400 font-sans block mt-0.5">Number of digits in weight field</span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[9px] font-bold text-slate-600 uppercase font-mono">Status Position</label>
+                    <input
+                      type="number"
+                      min="1"
+                      value={statusPosition}
+                      onChange={e => setStatusPosition(Number(e.target.value))}
+                      className="mt-1 w-full p-2 bg-white border border-slate-300 rounded text-xs font-mono font-bold"
+                    />
+                    <span className="text-[8px] text-slate-400 font-sans block mt-0.5">Stability char index</span>
+                  </div>
+                  <div>
+                    <label className="block text-[9px] font-bold text-slate-600 uppercase font-mono">Stable Identifier</label>
+                    <input
+                      type="text"
+                      maxLength={10}
+                      value={stableChar}
+                      onChange={e => setStableChar(e.target.value)}
+                      className="mt-1 w-full p-2 bg-white border border-slate-300 rounded text-xs font-mono font-bold"
+                    />
+                    <span className="text-[8px] text-slate-400 font-sans block mt-0.5">Char value e.g. "S"</span>
+                  </div>
+                  <div>
+                    <label className="block text-[9px] font-bold text-slate-600 uppercase font-mono">Unstable Identifier</label>
+                    <input
+                      type="text"
+                      maxLength={10}
+                      value={unstableChar}
+                      onChange={e => setUnstableChar(e.target.value)}
+                      className="mt-1 w-full p-2 bg-white border border-slate-300 rounded text-xs font-mono font-bold"
+                    />
+                    <span className="text-[8px] text-slate-400 font-sans block mt-0.5">Char value e.g. "M"</span>
+                  </div>
+                </div>
+
+                <div className="border-t border-slate-200 pt-3">
+                  <span className="block text-[10px] font-black text-slate-400 uppercase font-mono">Common Industrial Standard Presets:</span>
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWeightStart(2);
+                        setWeightLength(6);
+                        setStatusPosition(15);
+                        setStableChar('S');
+                        setUnstableChar('M');
+                        setCustomTestString('\x0212420 kg, S\x03\r\n');
+                      }}
+                      className="px-2 py-1 text-[9px] font-mono font-bold bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 rounded transition-colors"
+                    >
+                      Avery Standard (STX Weight, S ETX CR LF)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWeightStart(4);
+                        setWeightLength(6);
+                        setStatusPosition(11);
+                        setStableChar('S');
+                        setUnstableChar('M');
+                        setCustomTestString('@  12420 kg S \r');
+                      }}
+                      className="px-2 py-1 text-[9px] font-mono font-bold bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 rounded transition-colors"
+                    >
+                      Yaohua / Toledo (At-Symbol Prefix)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setWeightStart(1);
+                        setWeightLength(5);
+                        setStatusPosition(10);
+                        setStableChar('S');
+                        setUnstableChar('U');
+                        setCustomTestString('12420 kg S\r\n');
+                      }}
+                      className="px-2 py-1 text-[9px] font-mono font-bold bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 rounded transition-colors"
+                    >
+                      Rice Lake Simple (No delimiters)
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* INTERACTIVE PACKET SIMULATOR & TESTER */}
+            <div className="bg-slate-900 text-white rounded-xl p-4 border-2 border-slate-950 font-mono space-y-3.5 shadow-[2px_2px_0px_#000]">
+              <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+                <span className="text-[10px] font-black uppercase text-[#F97316]">Parser Logic Tester & Sandbox</span>
+                <span className="text-[8px] bg-[#F97316]/20 text-[#F97316] font-bold px-2 py-0.5 rounded border border-[#F97316]/40 uppercase">Interactive</span>
+              </div>
+              <p className="text-[10px] font-sans text-slate-400 leading-normal">
+                Type any mock serial RS232 input package below. Click "Test Stream Parser" to run the extraction engine locally.
+              </p>
+
+              <div className="space-y-1.5">
+                <label className="block text-[9px] font-bold text-slate-400 uppercase">Input Payload String:</label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={customTestString}
+                    onChange={e => setCustomTestString(e.target.value)}
+                    className="flex-1 bg-black text-emerald-400 border border-slate-800 px-3 py-1.5 text-xs rounded outline-none font-mono"
+                    placeholder="e.g. <STX>12420 kg, S<ETX><CR><LF>"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleTestStringParse}
+                    className="px-3 py-1.5 bg-[#F97316] hover:bg-orange-600 text-white text-[10px] font-black uppercase tracking-wider rounded border border-orange-700 transition-all font-mono shadow-[2px_2px_0px_rgba(0,0,0,0.5)] active:translate-y-[1px] active:shadow-none"
+                  >
+                    Test Stream Parser
+                  </button>
+                </div>
+              </div>
+
+              {parsedResultMsg && (
+                <div className="bg-black/80 border border-slate-800 p-3 rounded space-y-2 text-xs">
+                  <div className="text-slate-400 text-[10px] border-b border-slate-800 pb-1">RESULT REPORT:</div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Extracted Numeric Weight:</span>
+                    <span className="font-bold text-[#F97316]">
+                      {parsedResultWeight !== null ? `${parsedResultWeight.toLocaleString()} kg` : 'N/A'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-slate-400">Stability Status detected:</span>
+                    <span className={`font-bold ${parsedResultStable === true ? 'text-emerald-400' : parsedResultStable === false ? 'text-amber-400' : 'text-slate-500'}`}>
+                      {parsedResultStable === true ? 'STABLE (Ready to Log)' : parsedResultStable === false ? 'UNSTABLE (Weighing in Progress...)' : 'N/A'}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-400 pt-1 border-t border-slate-800 flex gap-1.5 items-center">
+                    <span className="w-1.5 h-1.5 rounded bg-[#F97316] inline-block shrink-0"></span>
+                    <span>{parsedResultMsg}</span>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 

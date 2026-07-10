@@ -85,7 +85,7 @@ export const api = {
     if (scaleProtocol) params.append('scaleProtocol', scaleProtocol);
     const queryString = params.toString();
     const url = queryString ? `/api/controller/weight?${queryString}` : '/api/controller/weight';
-    return request<{ weight: number; rawData?: string; isSocketActive?: boolean }>(url);
+    return request<{ weight: number; rawData?: string; isSocketActive?: boolean; isStable?: boolean }>(url);
   },
   setMockWeight: (weight: number) => request<any>('/api/controller/set-mock-weight', { method: 'POST', body: JSON.stringify({ weight }) }),
 

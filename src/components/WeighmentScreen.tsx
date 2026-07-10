@@ -147,8 +147,15 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
       try {
         const res = await api.getLiveWeight(targetWeight, selectedScaleProtocol);
         setLiveWeight(res.weight);
-        setIsStable(Math.random() > 0.1); // 90% stability simulation
-        setIsPhysicalScaleConnected(!!(res as any).isSocketActive);
+        
+        const socketConnected = !!res.isSocketActive;
+        setIsPhysicalScaleConnected(socketConnected);
+        
+        if (socketConnected && res.isStable !== undefined) {
+          setIsStable(res.isStable);
+        } else {
+          setIsStable(Math.random() > 0.1); // 90% stability simulation for fallback
+        }
       } catch (err) {
         // controller disconnected
       }

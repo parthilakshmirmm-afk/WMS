@@ -681,9 +681,72 @@ app.post('/api/controller-settings', (req: Request, res: Response) => {
   res.json(settings);
 });
 
-app.post('/api/controller-settings/test', (req: Request, res: Response) => {
-  const { connectionType, ipAddress, portNumber, comPort, baudRate, dataBits, parity, stopBits } = req.body;
+// Core Weighing Packet Parser supporting Positional & Smart Auto-Detect modes
+export function parseWeightStream(rawStr: string, settings: any): { weight: number; isStable: boolean } {
+  if (settings && settings.parsingMode === 'Positional') {
+    try {
+      const startIdx = Math.max(0, (settings.weightStart ?? 1) - 1);
+      const len = settings.weightLength ?? 6;
+      
+      if (startIdx < rawStr.length) {
+        const weightSubStr = rawStr.substring(startIdx, Math.min(rawStr.length, startIdx + len));
+        const cleanedWeightStr = weightSubStr.replace(/[^\d.-]/g, '');
+        const weight = parseInt(cleanedWeightStr, 10) || 0;
+
+        let isStable = true;
+        if (settings.statusPosition !== undefined) {
+          const statIdx = Math.max(0, settings.statusPosition - 1);
+          if (statIdx < rawStr.length) {
+            const statusChar = rawStr.charAt(statIdx);
+            const sChar = settings.stableChar || 'S';
+            const uChar = settings.unstableChar || 'M';
+            if (statusChar === uChar) {
+              isStable = false;
+            } else if (statusChar === sChar) {
+              isStable = true;
+            }
+          }
+        }
+        return { weight, isStable };
+      }
+    } catch (err) {
+      console.error('[Positional Parser Error]', err);
+    }
+  }
+
+  // Fallback / Auto-Detect mode
+  // Extracts the first continuous sequence of digits (supporting negative signs)
+  const matched = rawStr.match(/-?\d+/);
+  const weight = matched ? parseInt(matched[0], 10) : 0;
   
+  // Custom smart auto stability detection
+  let isStable = true;
+  // Look for stable 'S' vs unstable 'M' anywhere in the stream packet
+  if (/\bM\b/.test(rawStr) || rawStr.includes(', M') || rawStr.includes(' M') || rawStr.includes('\x02M')) {
+    isStable = false;
+  } else if (/\bS\b/.test(rawStr) || rawStr.includes(', S') || rawStr.includes(' S') || rawStr.includes('\x02S')) {
+    isStable = true;
+  }
+
+  return { weight, isStable };
+}
+
+app.post('/api/controller-settings/test', (req: Request, res: Response) => {
+  const { connectionType, ipAddress, portNumber, comPort, baudRate, dataBits, parity, stopBits, testString } = req.body;
+  
+  // Custom interactive data format test simulator
+  if (testString !== undefined) {
+    const result = parseWeightStream(testString, req.body);
+    res.json({
+      success: true,
+      message: `Data parsed using selected settings. Captured Weight: ${result.weight.toLocaleString()} kg | Status: ${result.isStable ? 'STABLE' : 'UNSTABLE'}`,
+      weight: result.weight,
+      isStable: result.isStable,
+      rawData: testString
+    });
+    return;
+  }
+
   if (connectionType === 'Serial') {
     const weightVal = currentMockScaleWeight || 12400;
     const rawData = `ST,GS,+${String(weightVal).padStart(6, '0')}kg\r\n`;
@@ -691,6 +754,7 @@ app.post('/api/controller-settings/test', (req: Request, res: Response) => {
       success: true,
       message: `Successfully tested RS-232 Serial Port connection on ${comPort || 'COM1'} at ${baudRate || 9600} baud (Parameters: ${dataBits || 8}-${parity?.substring(0,1) || 'N'}-${stopBits || 1}). Hardware scale indicators respond active.`,
       weight: weightVal,
+      isStable: true,
       rawData
     });
     return;
@@ -729,27 +793,14 @@ app.post('/api/controller-settings/test', (req: Request, res: Response) => {
 
     socket.on('data', (data: Buffer) => {
       const rawStr = data.toString('utf8');
+      const result = parseWeightStream(rawStr, req.body);
       
-      // Parse weight in kg from data like "  21210"
-      const cleaned = rawStr.trim();
-      const matched = cleaned.match(/-?\d+/);
-      
-      if (matched) {
-        const weight = parseInt(matched[0], 10);
-        done(
-          true,
-          `Connected to weighing controller successfully at ${ip}:${port}. Captured Weight: ${weight.toLocaleString()} kg.`,
-          weight,
-          rawStr
-        );
-      } else {
-        done(
-          true,
-          `Connected to weighing controller successfully at ${ip}:${port}, but payload format is unrecognized. Raw: "${rawStr}"`,
-          0,
-          rawStr
-        );
-      }
+      done(
+        true,
+        `Connected to weighing controller successfully at ${ip}:${port}. Captured Weight: ${result.weight.toLocaleString()} kg | Status: ${result.isStable ? 'STABLE' : 'UNSTABLE'}`,
+        result.weight,
+        rawStr
+      );
     });
 
     const isPrivateIP = ip.startsWith('192.168.') || ip.startsWith('10.') || ip.startsWith('172.');
@@ -796,6 +847,7 @@ let lastRawDataPacket = '  0';
 let activeControllerSocket: net.Socket | null = null;
 let reconnectTimeout: NodeJS.Timeout | null = null;
 let isSocketActive = false;
+let isBackgroundWeightStable = true;
 
 export function startControllerTCPBackgroundClient() {
   // Clear any existing connection socket or reconnect timeout
@@ -839,13 +891,10 @@ export function startControllerTCPBackgroundClient() {
     const rawStr = data.toString('utf8');
     lastRawDataPacket = rawStr;
 
-    // Parse weight from data like "  21210"
-    const cleaned = rawStr.trim();
-    const matched = cleaned.match(/-?\d+/);
-    if (matched) {
-      const weight = parseInt(matched[0], 10);
-      currentMockScaleWeight = weight;
-    }
+    const settings = DB.getControllerSettings();
+    const result = parseWeightStream(rawStr, settings);
+    currentMockScaleWeight = result.weight;
+    isBackgroundWeightStable = result.isStable;
   });
 
   const handleDisconnect = () => {
@@ -903,6 +952,7 @@ app.get('/api/controller/weight', (req: Request, res: Response) => {
       ? `ST,GS,+${String(currentMockScaleWeight).padStart(6, '0')}kg\r\n`
       : lastRawDataPacket,
     isSocketActive: isSerial ? true : isSocketActive,
+    isStable: isSocketActive ? isBackgroundWeightStable : true,
     protocol: scaleProtocol
   });
 });
