@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Settings, Radio, Building2, ShieldCheck, Check, AlertTriangle, RefreshCw, Sliders 
+  Settings, Radio, Building2, ShieldCheck, Check, AlertTriangle, RefreshCw, Sliders, Camera, Video
 } from 'lucide-react';
 import { api } from '../utils/api';
 import { WeighingControllerSettings, SystemSettings, UserDefinedFieldConfig } from '../types';
+import CCTVSettingsCard from './CCTVSettingsCard';
 
 interface SettingsViewProps {
   onSettingsSaved: () => void;
@@ -73,6 +74,9 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
   const [testingConnection, setTestingConnection] = useState(false);
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+
+  // Tab selector state
+  const [activeTab, setActiveTab] = useState<'all' | 'cctv' | 'controller' | 'branding' | 'udf'>('all');
 
   // Fetch current configs
   const loadSettings = async () => {
@@ -386,10 +390,52 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
         </div>
       )}
 
+      {/* SETTINGS MODULE NAVIGATION TABS */}
+      <div className="flex flex-wrap items-center gap-2 p-2 bg-slate-100 border-2 border-slate-950 rounded-xl shadow-[2px_2px_0px_#000]">
+        {[
+          { id: 'all', label: 'All Settings', icon: Settings },
+          { id: 'cctv', label: 'IP CCTV Cameras', icon: Camera, highlight: true },
+          { id: 'controller', label: 'Controller & Scale', icon: Radio },
+          { id: 'branding', label: 'Company & Docket', icon: Building2 },
+          { id: 'udf', label: 'Custom Fields (UDF)', icon: Sliders },
+        ].map(tab => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id as any)}
+              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-mono font-black uppercase tracking-wider transition-all ${
+                isActive
+                  ? 'bg-slate-950 text-white shadow-md border-2 border-slate-950'
+                  : 'text-slate-700 hover:bg-white hover:text-slate-950 border-2 border-transparent'
+              }`}
+            >
+              <Icon className={`w-4 h-4 ${isActive ? 'text-orange-400' : 'text-slate-500'}`} />
+              <span>{tab.label}</span>
+              {tab.highlight && (
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+
       <div id="settings-view-main" className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       
+      {/* 0. IP CCTV CAMERAS SETTINGS CARD */}
+      {(activeTab === 'all' || activeTab === 'cctv') && (
+        <CCTVSettingsCard
+          hasWritePrivilege={hasWritePrivilege()}
+          onSuccess={msg => { setSuccessMsg(msg); setTimeout(() => setSuccessMsg(''), 4000); }}
+          onError={msg => { setErrorMsg(msg); setTimeout(() => setErrorMsg(''), 5000); }}
+        />
+      )}
+
       {/* 1. WEIGHING CONTROLLER SETTINGS CARD */}
-      <div className="bento-card bg-white p-6 space-y-4">
+      {(activeTab === 'all' || activeTab === 'controller') && (
+      <div className={`bento-card bg-white p-6 space-y-4 ${activeTab === 'controller' ? 'lg:col-span-2' : ''}`}>
         <div className="border-b-2 border-slate-100 pb-2">
           <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider flex items-center gap-1.5 font-mono">
             <Radio className="w-5 h-5 text-[#F97316] animate-pulse" /> Weighing Controller TCP/IP settings
@@ -793,9 +839,11 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
           </div>
         </form>
       </div>
+      )}
 
       {/* 2. CORPORATE BRANDING & SIMULATION COGNITIVE BOX */}
-      <div className="space-y-6">
+      {(activeTab === 'all' || activeTab === 'branding') && (
+      <div className={`space-y-6 ${activeTab === 'branding' ? 'lg:col-span-2' : ''}`}>
         
         {/* BRANDING CARD */}
         <div className="bento-card bg-white p-6 space-y-4">
@@ -960,10 +1008,12 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
         </div>
 
       </div>
+      )}
 
     </div>
 
       {/* 3. USER DEFINED FIELDS (UDF) CONFIGURATION CARD */}
+      {(activeTab === 'all' || activeTab === 'udf') && (
       <div className="bento-card bg-white p-6 space-y-6">
         <div className="border-b-2 border-slate-150 pb-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
           <div>
@@ -1104,6 +1154,7 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
           )}
         </form>
       </div>
+      )}
 
     </div>
   );

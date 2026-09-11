@@ -3,7 +3,8 @@ import path from 'path';
 import crypto from 'crypto';
 import { 
   User, Role, Vehicle, Customer, Material, Transporter, Driver, 
-  WeighmentTransaction, WeighingControllerSettings, SystemSettings, AuditLog
+  WeighmentTransaction, WeighingControllerSettings, SystemSettings, AuditLog,
+  CameraConfig, CCTVSettings
 } from '../src/types';
 
 const DATA_DIR = path.join(process.cwd(), 'data');
@@ -29,6 +30,7 @@ interface DBState {
   drivers: Driver[];
   weighment_transactions: WeighmentTransaction[];
   weighing_controller_settings: WeighingControllerSettings;
+  cctv_settings: CCTVSettings;
   system_settings: SystemSettings;
   audit_logs: AuditLog[];
 }
@@ -202,6 +204,40 @@ const DEFAULT_STATE: DBState = {
       { id: 'udf7', enabled: false, label: 'UDF Field 7', type: 'textbox', dataType: 'text', mandatory: false, options: [] }
     ]
   },
+  cctv_settings: {
+    enabled: true,
+    captureOnFirstWeight: true,
+    captureOnSecondWeight: true,
+    captureOnSingleWeight: true,
+    entryCamera: {
+      enabled: true,
+      name: 'Entry Camera 1 (Scale In)',
+      cameraType: 'Hikvision',
+      ipAddress: '192.168.200.250',
+      port: 80,
+      protocol: 'http',
+      username: 'admin',
+      password: 'Danlesco123',
+      snapshotPath: '/ISAPI/Streaming/channels/101/picture',
+      fullUrl: 'http://admin:Danlesco123@192.168.200.250/ISAPI/Streaming/channels/101/picture',
+      authMethod: 'Auto',
+      timeout: 4000
+    },
+    exitCamera: {
+      enabled: true,
+      name: 'Exit Camera 2 (Scale Out)',
+      cameraType: 'Dahua',
+      ipAddress: '192.168.1.108',
+      port: 80,
+      protocol: 'http',
+      username: 'admin',
+      password: 'Danlesco123',
+      snapshotPath: '/cgi-bin/snapshot.cgi',
+      fullUrl: 'http://admin:Danlesco123@192.168.1.108/cgi-bin/snapshot.cgi',
+      authMethod: 'Auto',
+      timeout: 4000
+    }
+  },
   audit_logs: [
     { id: 'log_1', timestamp: '2026-07-06T09:00:00.000Z', username: 'admin', role: 'Admin', action: 'System Init', module: 'System', details: 'Weighbridge Database Initialized successfully.' },
     { id: 'log_2', timestamp: '2026-07-06T09:15:00.000Z', username: 'operator', role: 'Operator', action: 'Weighment First Weight', module: 'Weighment', details: 'First weight (24500 kg) captured for MH-12-PQ-9876.' },
@@ -209,8 +245,66 @@ const DEFAULT_STATE: DBState = {
   ]
 };
 
-// In-Memory state mirroring SQL tables
-let cachedState: DBState = JSON.parse(JSON.stringify(DEFAULT_STATE));
+const JSON_DB_PATH = path.join(DATA_DIR, 'weighbridge_db.json');
+
+// Load stored state from JSON if available, otherwise use DEFAULT_STATE
+function loadInitialState(): DBState {
+  try {
+    if (fs.existsSync(JSON_DB_PATH)) {
+      const raw = fs.readFileSync(JSON_DB_PATH, 'utf8');
+      const parsed = JSON.parse(raw);
+      console.log(`[DB ENGINE] Loaded existing persistent data from: ${JSON_DB_PATH}`);
+      return {
+        ...DEFAULT_STATE,
+        ...parsed,
+        system_settings: {
+          ...DEFAULT_STATE.system_settings,
+          ...(parsed.system_settings || {})
+        },
+        weighing_controller_settings: {
+          ...DEFAULT_STATE.weighing_controller_settings,
+          ...(parsed.weighing_controller_settings || {})
+        },
+        cctv_settings: {
+          ...DEFAULT_STATE.cctv_settings,
+          ...(parsed.cctv_settings || {}),
+          entryCamera: {
+            ...DEFAULT_STATE.cctv_settings.entryCamera,
+            ...(parsed.cctv_settings?.entryCamera || {})
+          },
+          exitCamera: {
+            ...DEFAULT_STATE.cctv_settings.exitCamera,
+            ...(parsed.cctv_settings?.exitCamera || {})
+          }
+        }
+      };
+    }
+  } catch (err) {
+    console.warn('[DB ENGINE] Could not load JSON data, initializing with defaults:', err);
+  }
+  return JSON.parse(JSON.stringify(DEFAULT_STATE));
+}
+
+// In-Memory state mirroring SQL tables and persistent JSON store
+let cachedState: DBState = loadInitialState();
+
+// Save state to JSON file asynchronously to guarantee zero data loss
+let saveTimer: NodeJS.Timeout | null = null;
+function persistJsonDebounced() {
+  if (saveTimer) clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try {
+      fs.writeFileSync(JSON_DB_PATH, JSON.stringify(cachedState, null, 2), 'utf8');
+    } catch (err) {
+      console.error('[DB ENGINE] Failed to write persistent JSON file:', err);
+    }
+  }, 100);
+}
+
+// Initial write to guarantee file exists on disk
+if (!fs.existsSync(JSON_DB_PATH)) {
+  persistJsonDebounced();
+}
 
 // SQL persistence engine config
 const isMySQL = process.env.DATABASE_TYPE === 'mysql';
@@ -220,7 +314,7 @@ let mysqlPool: any = null;
 export class DB {
   // --- Initialize SQL DB Engine ---
   public static init(): void {
-    console.log(`[SQL ENGINE] Initializing database in ${isMySQL ? 'MySQL' : 'SQLite'} mode...`);
+    console.log(`[SQL ENGINE] Initializing database in ${isMySQL ? 'MySQL' : 'SQLite/JSON'} mode...`);
     
     if (isMySQL) {
       this.initMySQL();
@@ -253,32 +347,40 @@ export class DB {
 
       await this.setupTablesMySQL();
       await this.syncWithSQL();
-    } catch (err) {
-      console.error('[MySQL] Initialization failed. Falling back to local SQLite...', err);
+    } catch (err: any) {
+      console.warn('[MySQL] Connection failed (' + (err.message || err) + '). Falling back to local storage...');
       this.initSQLite();
     }
   }
 
   private static async initSQLite() {
     const sqlitePath = path.join(DATA_DIR, 'weighbridge.sqlite');
-    console.log(`[SQLite] Initializing local database file at: ${sqlitePath}`);
     
     try {
+      // Dynamically load sqlite3
       const sqlite3Module = await import('sqlite3');
       const sqlite3 = sqlite3Module.default || sqlite3Module;
       
+      console.log(`[SQLite] Initializing local database file at: ${sqlitePath}`);
       sqliteDB = new sqlite3.Database(sqlitePath, (err: any) => {
         if (err) {
-          console.error('[SQLite] Connection error:', err);
+          console.warn('[SQLite] Native database open failed, maintaining persistent JSON store:', err.message || err);
         } else {
-          console.log('[SQLite] Local database connected successfully.');
+          console.log('[SQLite] Local database connected successfully at:', sqlitePath);
           this.setupTablesSQLite().then(() => {
             this.syncWithSQL();
           });
         }
       });
-    } catch (err) {
-      console.error('[SQLite] Failed to load sqlite3 package:', err);
+    } catch (err: any) {
+      console.log('-------------------------------------------------------------');
+      console.log('[DB ENGINE] Notice: Native "sqlite3" binary not found in node_modules.');
+      console.log(`[DB ENGINE] Auto-Fallback: Persistent storage is ACTIVE via:`);
+      console.log(`            ${JSON_DB_PATH}`);
+      console.log('[DB ENGINE] All weighments, master records, and settings are saved safely.');
+      console.log('[DB ENGINE] To activate SQLite: run "npm install sqlite3" in project folder.');
+      console.log('[DB ENGINE] Or to use MySQL: set DATABASE_TYPE=mysql in your .env file.');
+      console.log('-------------------------------------------------------------');
     }
   }
 
@@ -727,6 +829,7 @@ export class DB {
         cachedState.audit_logs = rows;
         break;
     }
+    persistJsonDebounced();
   }
 
   // Seeding master default entries to SQL database
@@ -846,6 +949,7 @@ export class DB {
     
     const newLog: AuditLog = { id, timestamp, username, role, action, module, details };
     cachedState.audit_logs.unshift(newLog); // cache
+    persistJsonDebounced();
     
     // SQL background persistence
     this.run(`INSERT INTO audit_logs (id, timestamp, username, role, action, module, details) VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -861,6 +965,7 @@ export class DB {
 
   public static saveUsers(users: Array<User & { passwordHash: string }>) {
     cachedState.users = users;
+    persistJsonDebounced();
     this.run('DELETE FROM users').then(() => {
       for (const item of users) {
         this.run(`INSERT INTO users (id, username, roleId, status, createdAt, passwordHash) VALUES (?, ?, ?, ?, ?, ?)`, 
@@ -876,6 +981,7 @@ export class DB {
 
   public static saveRoles(roles: Role[]) {
     cachedState.roles = roles;
+    persistJsonDebounced();
     this.run('DELETE FROM roles').then(() => {
       for (const item of roles) {
         this.run(`INSERT INTO roles (id, name, description, privileges) VALUES (?, ?, ?, ?)`, 
@@ -891,6 +997,7 @@ export class DB {
 
   public static saveVehicles(vehicles: Vehicle[]) {
     cachedState.vehicles = vehicles;
+    persistJsonDebounced();
     this.run('DELETE FROM vehicles').then(() => {
       for (const item of vehicles) {
         this.run(`INSERT INTO vehicles (id, vehicleNumber, rfidTag, vehicleType, tareWeight, defaultCustomerId, defaultMaterialId, defaultTransporterId, defaultDriverId, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
@@ -906,6 +1013,7 @@ export class DB {
 
   public static saveCustomers(customers: Customer[]) {
     cachedState.customers = customers;
+    persistJsonDebounced();
     this.run('DELETE FROM customers').then(() => {
       for (const item of customers) {
         this.run(`INSERT INTO customers (id, customerCode, customerName, address, contactPerson, phone, email, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, 
@@ -921,6 +1029,7 @@ export class DB {
 
   public static saveMaterials(materials: Material[]) {
     cachedState.materials = materials;
+    persistJsonDebounced();
     this.run('DELETE FROM materials').then(() => {
       for (const item of materials) {
         this.run(`INSERT INTO materials (id, materialCode, materialName, unit, description, status) VALUES (?, ?, ?, ?, ?, ?)`, 
@@ -936,6 +1045,7 @@ export class DB {
 
   public static saveTransporters(transporters: Transporter[]) {
     cachedState.transporters = transporters;
+    persistJsonDebounced();
     this.run('DELETE FROM transporters').then(() => {
       for (const item of transporters) {
         this.run(`INSERT INTO transporters (id, transporterCode, transporterName, phone, email, status) VALUES (?, ?, ?, ?, ?, ?)`, 
@@ -951,6 +1061,7 @@ export class DB {
 
   public static saveDrivers(drivers: Driver[]) {
     cachedState.drivers = drivers;
+    persistJsonDebounced();
     this.run('DELETE FROM drivers').then(() => {
       for (const item of drivers) {
         this.run(`INSERT INTO drivers (id, driverName, mobileNumber, licenseNumber, transporterName, status) VALUES (?, ?, ?, ?, ?, ?)`, 
@@ -966,6 +1077,7 @@ export class DB {
 
   public static saveTransactions(txs: WeighmentTransaction[]) {
     cachedState.weighment_transactions = txs;
+    persistJsonDebounced();
     this.run('DELETE FROM weighment_transactions').then(() => {
       for (const item of txs) {
         this.run(`INSERT INTO weighment_transactions (id, transactionNo, vehicleNumber, rfidTag, customerName, materialName, transporterName, driverName, processType, firstWeight, secondWeight, netWeight, firstWeightTime, secondWeightTime, status, operatorName, remarks, entryImagePath, exitImagePath, isCancelled, cancelReason, source, destination, udf1, udf2, udf3, udf4, udf5, udf6, udf7) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
@@ -981,6 +1093,7 @@ export class DB {
 
   public static saveControllerSettings(settings: WeighingControllerSettings) {
     cachedState.weighing_controller_settings = settings;
+    persistJsonDebounced();
     this.run('DELETE FROM weighing_controller_settings').then(() => {
       this.run(`INSERT INTO weighing_controller_settings (id, ipAddress, portNumber, connectionType, timeout, status, comPort, baudRate, dataBits, parity, stopBits, parsingMode, packetLength, weightStart, weightLength, statusPosition, stableChar, unstableChar) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
         [
@@ -1013,10 +1126,21 @@ export class DB {
 
   public static saveSystemSettings(settings: SystemSettings) {
     cachedState.system_settings = settings;
+    persistJsonDebounced();
     this.run('DELETE FROM system_settings').then(() => {
       this.run(`INSERT INTO system_settings (id, companyName, weighbridgeName, ticketTitle, ticketFooter, showRfid, showDriver, showTransporter, showCctv, accentColor, udfConfigs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
         ['sys_1', settings.companyName, settings.weighbridgeName, settings.ticketTitle || null, settings.ticketFooter || null, settings.showRfid ? 1 : 0, settings.showDriver ? 1 : 0, settings.showTransporter ? 1 : 0, settings.showCctv ? 1 : 0, settings.accentColor || 'orange', JSON.stringify(settings.udfConfigs || [])]);
     }).catch(err => console.error('[SQL ENGINE] Failed to persist system settings:', err));
+  }
+
+  // --- CCTV Camera Settings ---
+  public static getCCTVSettings(): CCTVSettings {
+    return cachedState.cctv_settings || DEFAULT_STATE.cctv_settings;
+  }
+
+  public static saveCCTVSettings(settings: CCTVSettings) {
+    cachedState.cctv_settings = settings;
+    persistJsonDebounced();
   }
 
   // --- Audit Logs ---

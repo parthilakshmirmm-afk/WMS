@@ -299,20 +299,30 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
                       {transaction.entryImagePath && (
                         <div className="flex-1 bg-slate-950 border-2 border-slate-950 rounded-lg p-2 text-center">
                           <p className="text-[9px] font-mono font-black text-slate-400 mb-1">ENTRY CAPTURE [CAM-01]</p>
-                          <div className="aspect-video bg-slate-900 flex flex-col items-center justify-center text-[10px] text-slate-400 font-mono py-6 rounded">
-                            <span className="text-emerald-400 font-black mb-1">[TRUCK DETECTED]</span>
-                            {transaction.vehicleNumber}<br/>
-                            {transaction.firstWeight} kg
+                          <div className="aspect-video bg-slate-900 overflow-hidden rounded relative flex items-center justify-center">
+                            <img 
+                              src={transaction.entryImagePath} 
+                              alt="Entry Scale Capture" 
+                              className="w-full h-full object-cover"
+                            />
+                            <div className="absolute bottom-1 right-1 bg-black/80 px-1.5 py-0.5 rounded text-[8px] font-mono text-emerald-400">
+                              {transaction.firstWeight} kg
+                            </div>
                           </div>
                         </div>
                       )}
-                      {transaction.processType === 'Standard' && transaction.exitImagePath && (
+                      {(transaction.processType === 'Standard' || transaction.processType === 'Single') && transaction.exitImagePath && (
                         <div className="flex-1 bg-slate-950 border-2 border-slate-950 rounded-lg p-2 text-center">
                           <p className="text-[9px] font-mono font-black text-slate-400 mb-1">EXIT CAPTURE [CAM-02]</p>
-                          <div className="aspect-video bg-slate-900 flex flex-col items-center justify-center text-[10px] text-slate-400 font-mono py-6 rounded">
-                            <span className="text-amber-400 font-black mb-1">[TRUCK DETECTED]</span>
-                            {transaction.vehicleNumber}<br/>
-                            {transaction.secondWeight} kg
+                          <div className="aspect-video bg-slate-900 overflow-hidden rounded relative flex items-center justify-center">
+                            <img 
+                              src={transaction.exitImagePath} 
+                              alt="Exit Scale Capture" 
+                              className="w-full h-full object-cover"
+                            />
+                            <div className="absolute bottom-1 right-1 bg-black/80 px-1.5 py-0.5 rounded text-[8px] font-mono text-amber-400">
+                              {transaction.secondWeight || transaction.firstWeight} kg
+                            </div>
                           </div>
                         </div>
                       )}

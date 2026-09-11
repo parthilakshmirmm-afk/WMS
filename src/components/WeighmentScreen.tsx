@@ -62,6 +62,10 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
   // Selected pending transaction for Second Weight
   const [activePendingTx, setActivePendingTx] = useState<WeighmentTransaction | null>(null);
 
+  // Dynamic CCTV camera live snapshots
+  const [liveEntrySnapshot, setLiveEntrySnapshot] = useState<string | undefined>(undefined);
+  const [liveExitSnapshot, setLiveExitSnapshot] = useState<string | undefined>(undefined);
+
   // Live scale variables
   const [liveWeight, setLiveWeight] = useState(0);
   const [targetWeight, setTargetWeight] = useState(0); // Simulator target
@@ -256,6 +260,9 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
     setUdf6(tx.udf6 || '');
     setUdf7(tx.udf7 || '');
 
+    if (tx.entryImagePath) setLiveEntrySnapshot(tx.entryImagePath);
+    if (tx.exitImagePath) setLiveExitSnapshot(tx.exitImagePath);
+
     setSuccessMessage(`Loaded standard ticket ${tx.transactionNo} for vehicle second weighment`);
     setTimeout(() => setSuccessMessage(''), 4000);
   };
@@ -279,6 +286,8 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
     setUdf5('');
     setUdf6('');
     setUdf7('');
+    setLiveEntrySnapshot(undefined);
+    setLiveExitSnapshot(undefined);
     setValidationError('');
     setLookupError('');
   };
@@ -387,6 +396,8 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
       
       setSuccessMessage(`Ticket Saved Successfully: ${result.transactionNo}`);
       handleClearForm();
+      if (result.entryImagePath) setLiveEntrySnapshot(result.entryImagePath);
+      if (result.exitImagePath) setLiveExitSnapshot(result.exitImagePath);
       syncMasters();
 
       // Trigger callback (loads print dialog on parent)
@@ -754,11 +765,15 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
           </div>
 
           <CCTVStream 
-            entryImagePath={activePendingTx ? activePendingTx.entryImagePath : (vehicleNumber ? '/assets/mocks/cctv_entry_1.jpg' : undefined)}
-            exitImagePath={activePendingTx ? '/assets/mocks/cctv_exit_1.jpg' : undefined}
-            isWeighingActive={vehicleNumber !== ''}
+            entryImagePath={liveEntrySnapshot || (activePendingTx ? activePendingTx.entryImagePath : undefined)}
+            exitImagePath={liveExitSnapshot || (activePendingTx ? activePendingTx.exitImagePath : undefined)}
+            isWeighingActive={vehicleNumber !== '' || liveWeight > 0}
             currentWeight={liveWeight}
             vehicleNo={vehicleNumber}
+            onSnapshotUpdated={(type, path) => {
+              if (type === 'entry') setLiveEntrySnapshot(path);
+              else setLiveExitSnapshot(path);
+            }}
           />
         </div>
 

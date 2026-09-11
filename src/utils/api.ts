@@ -99,6 +99,14 @@ export const api = {
   getSystemSettings: () => request<any>('/api/system-settings'),
   saveSystemSettings: (body: any) => request<any>('/api/system-settings', { method: 'POST', body: JSON.stringify(body) }),
 
+  // CCTV Camera Settings
+  getCameraSettings: () => request<any>('/api/camera-settings'),
+  saveCameraSettings: (body: any) => request<any>('/api/camera-settings', { method: 'POST', body: JSON.stringify(body) }),
+  testCamera: (body: { cameraType: 'entry' | 'exit'; config?: any }) => 
+    request<{ success: boolean; imagePath: string; isReal: boolean; message: string; durationMs: number }>('/api/cameras/test', { method: 'POST', body: JSON.stringify(body) }),
+  captureCameraSnapshot: (body: { cameraType: 'entry' | 'exit'; vehicleNumber?: string; weight?: number; txNo?: string }) =>
+    request<{ success: boolean; imagePath: string; isReal: boolean; message: string; durationMs: number }>('/api/cameras/capture-snapshot', { method: 'POST', body: JSON.stringify(body) }),
+
   // Admin User & Roles
   getUsers: () => request<any[]>('/api/users'),
   addUser: (body: any) => request<any>('/api/users', { method: 'POST', body: JSON.stringify(body) }),

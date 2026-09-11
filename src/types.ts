@@ -135,6 +135,30 @@ export interface UserDefinedFieldConfig {
   options: string[];
 }
 
+export interface CameraConfig {
+  enabled: boolean;
+  name: string;
+  cameraType: 'Hikvision' | 'Dahua' | 'Custom';
+  ipAddress: string;
+  port: number;
+  protocol: 'http' | 'https';
+  username: string;
+  password: string;
+  snapshotPath: string;
+  fullUrl: string;
+  authMethod: 'Auto' | 'Basic' | 'Digest' | 'None';
+  timeout: number;
+}
+
+export interface CCTVSettings {
+  enabled: boolean;
+  captureOnFirstWeight: boolean;
+  captureOnSecondWeight: boolean;
+  captureOnSingleWeight: boolean;
+  entryCamera: CameraConfig;
+  exitCamera: CameraConfig;
+}
+
 export interface SystemSettings {
   companyName: string;
   weighbridgeName: string;

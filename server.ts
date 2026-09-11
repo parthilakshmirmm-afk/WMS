@@ -4,7 +4,8 @@ import net from 'net';
 import { createServer as createViteServer } from 'vite';
 import dotenv from 'dotenv';
 import { DB, hashPassword } from './server/db';
-import { WeighmentTransaction, Vehicle, User } from './src/types';
+import { WeighmentTransaction, Vehicle, User, CameraConfig, CCTVSettings } from './src/types';
+import { captureCameraSnapshot, buildFullCameraUrl } from './server/cctv';
 
 // Load environment variables from .env file
 dotenv.config();
@@ -16,6 +17,9 @@ const app = express();
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
 app.use(express.json());
+
+// Serve captured CCTV images
+app.use('/api/captures', express.static(path.join(process.cwd(), 'data', 'captures')));
 
 // Helper for audit logs
 const logSystemAction = (req: Request, action: string, module: string, details: string) => {
@@ -469,8 +473,9 @@ app.get('/api/transactions', (req: Request, res: Response) => {
   res.json(DB.getTransactions());
 });
 
-app.post('/api/transactions', (req: Request, res: Response) => {
+app.post('/api/transactions', async (req: Request, res: Response) => {
   const txs = DB.getTransactions();
+  const cctv = DB.getCCTVSettings();
   const { 
     id, // Passed in for second weight standard transactions
     vehicleNumber, rfidTag, customerName, materialName, transporterName, 
@@ -502,6 +507,21 @@ app.post('/api/transactions', (req: Request, res: Response) => {
     const secondWeightVal = Number(capturedWeight);
     const netWeightVal = Math.abs(firstWeightVal - secondWeightVal);
 
+    // Auto capture exit camera image if CCTV enabled and not already provided
+    let finalExitImagePath = exitImagePath;
+    if (!finalExitImagePath && cctv.enabled && cctv.exitCamera?.enabled && cctv.captureOnSecondWeight) {
+      try {
+        const exitCap = await captureCameraSnapshot(cctv.exitCamera, {
+          vehicleNo: txs[existingIdx].vehicleNumber,
+          weight: secondWeightVal,
+          txNo: txs[existingIdx].transactionNo
+        });
+        finalExitImagePath = exitCap.imagePath;
+      } catch (err) {
+        console.warn('[CCTV] Exit camera auto-capture error:', err);
+      }
+    }
+
     const completedTx: WeighmentTransaction = {
       ...txs[existingIdx],
       secondWeight: secondWeightVal,
@@ -509,7 +529,7 @@ app.post('/api/transactions', (req: Request, res: Response) => {
       secondWeightTime: new Date().toISOString(),
       status: 'Completed',
       remarks: remarks || txs[existingIdx].remarks,
-      exitImagePath: exitImagePath || `/assets/mocks/cctv_exit_${Math.floor(Math.random() * 3) + 1}.jpg`,
+      exitImagePath: finalExitImagePath || `/assets/mocks/cctv_exit_${Math.floor(Math.random() * 3) + 1}.jpg`,
       source: source !== undefined ? source : txs[existingIdx].source,
       destination: destination !== undefined ? destination : txs[existingIdx].destination,
       udf1: udf1 !== undefined ? udf1 : txs[existingIdx].udf1,
@@ -546,6 +566,36 @@ app.post('/api/transactions', (req: Request, res: Response) => {
     // Net weight must be positive
     const netWeightVal = capturedWeight > tare ? capturedWeight - tare : capturedWeight;
 
+    // Automatic CCTV Snapshot captures for Single process
+    let finalEntryImagePath = entryImagePath;
+    let finalExitImagePath = exitImagePath;
+
+    if (!finalEntryImagePath && cctv.enabled && cctv.entryCamera?.enabled && cctv.captureOnSingleWeight) {
+      try {
+        const entryCap = await captureCameraSnapshot(cctv.entryCamera, {
+          vehicleNo: vehicleNumber,
+          weight: capturedWeight,
+          txNo: transactionNo
+        });
+        finalEntryImagePath = entryCap.imagePath;
+      } catch (err) {
+        console.warn('[CCTV] Entry camera auto-capture error on Single process:', err);
+      }
+    }
+
+    if (!finalExitImagePath && cctv.enabled && cctv.exitCamera?.enabled && cctv.captureOnSingleWeight) {
+      try {
+        const exitCap = await captureCameraSnapshot(cctv.exitCamera, {
+          vehicleNo: vehicleNumber,
+          weight: capturedWeight,
+          txNo: transactionNo
+        });
+        finalExitImagePath = exitCap.imagePath;
+      } catch (err) {
+        console.warn('[CCTV] Exit camera auto-capture error on Single process:', err);
+      }
+    }
+
     const newTx: WeighmentTransaction = {
       id: `tx_${Date.now()}`,
       transactionNo,
@@ -562,7 +612,8 @@ app.post('/api/transactions', (req: Request, res: Response) => {
       status: 'Completed',
       operatorName,
       remarks,
-      entryImagePath: entryImagePath || `/assets/mocks/cctv_entry_${Math.floor(Math.random() * 3) + 1}.jpg`,
+      entryImagePath: finalEntryImagePath || `/assets/mocks/cctv_entry_${Math.floor(Math.random() * 3) + 1}.jpg`,
+      exitImagePath: finalExitImagePath,
       source,
       destination,
       udf1,
@@ -584,6 +635,20 @@ app.post('/api/transactions', (req: Request, res: Response) => {
     res.json(newTx);
   } else {
     // Standard process - First Weight (goes to pending list)
+    let finalEntryImagePath = entryImagePath;
+    if (!finalEntryImagePath && cctv.enabled && cctv.entryCamera?.enabled && cctv.captureOnFirstWeight) {
+      try {
+        const entryCap = await captureCameraSnapshot(cctv.entryCamera, {
+          vehicleNo: vehicleNumber,
+          weight: capturedWeight,
+          txNo: transactionNo
+        });
+        finalEntryImagePath = entryCap.imagePath;
+      } catch (err) {
+        console.warn('[CCTV] Entry camera auto-capture error on First Weight:', err);
+      }
+    }
+
     const newTx: WeighmentTransaction = {
       id: `tx_${Date.now()}`,
       transactionNo,
@@ -600,7 +665,7 @@ app.post('/api/transactions', (req: Request, res: Response) => {
       status: 'Pending',
       operatorName,
       remarks,
-      entryImagePath: entryImagePath || `/assets/mocks/cctv_entry_${Math.floor(Math.random() * 3) + 1}.jpg`,
+      entryImagePath: finalEntryImagePath || `/assets/mocks/cctv_entry_${Math.floor(Math.random() * 3) + 1}.jpg`,
       source,
       destination,
       udf1,
@@ -993,6 +1058,75 @@ app.post('/api/system-settings', (req: Request, res: Response) => {
   DB.saveSystemSettings(settings);
   logSystemAction(req, 'Update System Settings', 'Settings', `Updated Company to ${settings.companyName}`);
   res.json(settings);
+});
+
+// ==========================================
+// 9B. CCTV IP CAMERA SETTINGS & LIVE SNAPSHOTS
+// ==========================================
+app.get('/api/camera-settings', (req: Request, res: Response) => {
+  res.json(DB.getCCTVSettings());
+});
+
+app.post('/api/camera-settings', (req: Request, res: Response) => {
+  const settings: CCTVSettings = req.body;
+  DB.saveCCTVSettings(settings);
+  logSystemAction(req, 'Update CCTV Settings', 'Settings', 
+    `Updated CCTV camera configuration (Enabled: ${settings.enabled}, Entry: ${settings.entryCamera?.ipAddress}, Exit: ${settings.exitCamera?.ipAddress})`
+  );
+  res.json(settings);
+});
+
+app.post('/api/cameras/test', async (req: Request, res: Response) => {
+  const { cameraType, config } = req.body;
+  const currentSettings = DB.getCCTVSettings();
+  const targetConfig: CameraConfig = config || (cameraType === 'exit' ? currentSettings.exitCamera : currentSettings.entryCamera);
+
+  if (!targetConfig) {
+    res.status(400).json({ success: false, message: 'Camera configuration missing for test.' });
+    return;
+  }
+
+  try {
+    const result = await captureCameraSnapshot(targetConfig, {
+      vehicleNo: 'TEST-PLATE',
+      weight: 18500,
+      txNo: 'CAM-TEST'
+    });
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      message: err?.message || 'Failed to capture snapshot from camera.'
+    });
+  }
+});
+
+app.post('/api/cameras/capture-snapshot', async (req: Request, res: Response) => {
+  const { cameraType, vehicleNumber, weight, txNo } = req.body;
+  const currentSettings = DB.getCCTVSettings();
+  const targetConfig: CameraConfig = cameraType === 'exit' ? currentSettings.exitCamera : currentSettings.entryCamera;
+
+  if (!targetConfig || !targetConfig.enabled) {
+    res.status(400).json({ 
+      success: false, 
+      message: `${cameraType === 'exit' ? 'Exit' : 'Entry'} Camera is not enabled in settings.` 
+    });
+    return;
+  }
+
+  try {
+    const result = await captureCameraSnapshot(targetConfig, {
+      vehicleNo: vehicleNumber || 'VEHICLE',
+      weight: Number(weight) || 0,
+      txNo: txNo || 'WB-LIVE'
+    });
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      message: err?.message || 'Failed to capture snapshot from camera.'
+    });
+  }
 });
 
 // ==========================================
