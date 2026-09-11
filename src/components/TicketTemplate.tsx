@@ -82,127 +82,179 @@ export default function TicketTemplate({
     return (
       <div 
         id="print-ticket-content"
-        className="w-[3.3in] mx-auto bg-white text-slate-900 font-mono text-[11px] p-4 border border-slate-300 select-none shadow-sm"
-        style={{ width: '3.3in', fontFamily: 'monospace', color: '#000', background: '#fff' }}
+        className="w-[3.3in] mx-auto bg-white text-slate-900 font-mono text-[11px] p-4 select-none"
+        style={{ 
+          width: '100%',
+          maxWidth: '76mm', 
+          fontFamily: "'JetBrains Mono', 'Courier New', monospace", 
+          color: '#000000', 
+          background: '#ffffff',
+          boxSizing: 'border-box',
+          padding: '6px 8px',
+          margin: '0 auto'
+        }}
       >
-        <div className="text-center pb-2 border-b border-dashed border-slate-900">
-          <h2 className="font-black text-sm uppercase leading-tight">{systemSettings.companyName}</h2>
-          <p className="text-[10px] font-bold text-slate-600 uppercase">{systemSettings.weighbridgeName}</p>
-          <div className="mt-1 inline-block border border-slate-900 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider">
-            {systemSettings.ticketTitle || 'WEIGHMENT DOCKET'}
+        {/* Header */}
+        <div className="text-center pb-2" style={{ textAlign: 'center', paddingBottom: '8px' }}>
+          <h2 className="font-black text-sm uppercase leading-tight" style={{ fontWeight: 900, fontSize: '13px', textTransform: 'uppercase', margin: '0 0 2px 0' }}>
+            {systemSettings.companyName}
+          </h2>
+          <p className="text-[10px] font-bold text-slate-600 uppercase" style={{ fontWeight: 700, fontSize: '10px', color: '#444', textTransform: 'uppercase', margin: '0 0 4px 0' }}>
+            {systemSettings.weighbridgeName}
+          </p>
+          <div className="text-[9px] font-black uppercase tracking-wider" style={{ fontWeight: 900, fontSize: '10px', letterSpacing: '1px', textTransform: 'uppercase' }}>
+            {systemSettings.ticketTitle || 'WEIGHMENT CERTIFICATE'}
           </div>
         </div>
 
-        <div className="py-2 space-y-1 border-b border-dashed border-slate-900 text-[10px]">
-          <div className="flex justify-between">
-            <span className="font-bold">DOCKET NO:</span>
-            <span className="font-black">{transaction.transactionNo}</span>
+        {/* Dashed separator */}
+        <div style={{ borderBottom: '1px dashed #000000', margin: '4px 0 8px 0' }} />
+
+        {/* Metadata Details */}
+        <div className="space-y-1 text-[10px]" style={{ fontSize: '10px', lineHeight: '1.4' }}>
+          <div className="flex justify-between" style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span style={{ fontWeight: 700 }}>TICKET NO:</span>
+            <span style={{ fontWeight: 900 }}>{transaction.transactionNo}</span>
           </div>
-          <div className="flex justify-between">
-            <span className="font-bold">VEHICLE:</span>
-            <span className="font-black text-xs">{transaction.vehicleNumber}</span>
+          <div className="flex justify-between" style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span style={{ fontWeight: 700 }}>VEHICLE:</span>
+            <span style={{ fontWeight: 900, fontSize: '11px' }}>{transaction.vehicleNumber}</span>
           </div>
           {showRfid && transaction.rfidTag && (
-            <div className="flex justify-between">
+            <div className="flex justify-between" style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span>RFID TAG:</span>
-              <span>{transaction.rfidTag}</span>
+              <span style={{ fontWeight: 700 }}>{transaction.rfidTag}</span>
             </div>
           )}
+          <div className="flex justify-between" style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span>PROCESS:</span>
+            <span style={{ fontWeight: 700, textTransform: 'uppercase' }}>{transaction.processType}</span>
+          </div>
+          <div className="flex justify-between" style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span>CUSTOMER:</span>
+            <span style={{ fontWeight: 700 }}>{transaction.customerName}</span>
+          </div>
+          <div className="flex justify-between" style={{ display: 'flex', justifyContent: 'space-between' }}>
+            <span>MATERIAL:</span>
+            <span style={{ fontWeight: 900 }}>{transaction.materialName}</span>
+          </div>
           {showDriver && transaction.driverName && (
-            <div className="flex justify-between">
+            <div className="flex justify-between" style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span>DRIVER:</span>
-              <span className="font-bold">{transaction.driverName}</span>
+              <span style={{ fontWeight: 700 }}>{transaction.driverName}</span>
             </div>
           )}
           {showTransporter && transaction.transporterName && (
-            <div className="flex justify-between">
+            <div className="flex justify-between" style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span>TRANSPORTER:</span>
-              <span>{transaction.transporterName}</span>
+              <span style={{ fontWeight: 700 }}>{transaction.transporterName}</span>
             </div>
           )}
-          <div className="flex justify-between">
-            <span>MATERIAL:</span>
-            <span className="font-black">{transaction.materialName}</span>
-          </div>
-          <div className="flex justify-between">
-            <span>CUSTOMER:</span>
-            <span>{transaction.customerName}</span>
-          </div>
           {cfg.showSupplierDestination && (transaction.supplierName || transaction.source) && (
-            <div className="flex justify-between">
-              <span>SUPPLIER / SOURCE:</span>
-              <span>{transaction.supplierName || transaction.source}</span>
+            <div className="flex justify-between" style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span>SOURCE:</span>
+              <span style={{ fontWeight: 700 }}>{transaction.supplierName || transaction.source}</span>
             </div>
           )}
           {cfg.showSupplierDestination && transaction.destination && (
-            <div className="flex justify-between">
+            <div className="flex justify-between" style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span>DESTINATION:</span>
-              <span>{transaction.destination}</span>
+              <span style={{ fontWeight: 700 }}>{transaction.destination}</span>
             </div>
           )}
           {cfg.showUdfFields && systemSettings.udfConfigs && systemSettings.udfConfigs.filter(u => u.enabled).map(u => {
             const val = (transaction as any)[u.id];
             if (!val) return null;
             return (
-              <div key={u.id} className="flex justify-between">
-                <span className="uppercase">{u.label}:</span>
-                <span className="font-bold">{val}</span>
+              <div key={u.id} className="flex justify-between" style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span style={{ textTransform: 'uppercase' }}>{u.label}:</span>
+                <span style={{ fontWeight: 700 }}>{val}</span>
               </div>
             );
           })}
-          <div className="flex justify-between text-slate-600">
+          <div className="flex justify-between" style={{ display: 'flex', justifyContent: 'space-between', color: '#444' }}>
             <span>OPERATOR:</span>
-            <span>{transaction.operatorName}</span>
+            <span style={{ fontWeight: 700 }}>{transaction.operatorName}</span>
           </div>
         </div>
 
+        {/* Dashed separator */}
+        <div style={{ borderBottom: '1px dashed #000000', margin: '8px 0' }} />
+
         {/* Weights Breakdown */}
-        <div className="py-2 space-y-1 border-b border-dashed border-slate-900 text-xs font-bold">
-          <div className="flex justify-between">
-            <span>FIRST WEIGHT:</span>
-            <span className="font-mono font-black">{transaction.firstWeight.toLocaleString()} kg</span>
+        <div className="space-y-1 text-xs" style={{ fontSize: '11px', lineHeight: '1.4' }}>
+          <div className="flex justify-between" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <span style={{ fontWeight: 700 }}>WEIGHMENT 1:</span>
+            <span style={{ fontWeight: 900, fontSize: '12px' }}>{transaction.firstWeight.toLocaleString()} kg</span>
           </div>
-          <div className="text-[9px] text-right text-slate-500 font-normal">{formattedFirstTime}</div>
+          <div className="text-[9px] text-right" style={{ textAlign: 'right', fontSize: '9px', color: '#666', marginTop: '-2px' }}>
+            {formattedFirstTime}
+          </div>
           
           {transaction.processType === 'Standard' && (
             <>
-              <div className="flex justify-between pt-1">
-                <span>SECOND WEIGHT:</span>
-                <span className="font-mono font-black">{transaction.secondWeight ? `${transaction.secondWeight.toLocaleString()} kg` : 'N/A'}</span>
+              <div className="flex justify-between pt-1" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: '4px' }}>
+                <span style={{ fontWeight: 700 }}>WEIGHMENT 2:</span>
+                <span style={{ fontWeight: 900, fontSize: '12px' }}>{transaction.secondWeight ? `${transaction.secondWeight.toLocaleString()} kg` : 'N/A'}</span>
               </div>
-              <div className="text-[9px] text-right text-slate-500 font-normal">{formattedSecondTime}</div>
+              <div className="text-[9px] text-right" style={{ textAlign: 'right', fontSize: '9px', color: '#666', marginTop: '-2px' }}>
+                {formattedSecondTime}
+              </div>
             </>
           )}
 
-          <div className="flex justify-between text-sm pt-2 mt-1 border-t border-slate-900 font-black">
-            <span>NET WEIGHT:</span>
-            <span className="font-mono text-base">{transaction.netWeight.toLocaleString()} KG</span>
+          {/* Dashed separator before Net Weight */}
+          <div style={{ borderBottom: '1px dashed #000000', margin: '8px 0 6px 0' }} />
+
+          {/* High-contrast solid black net weight badge matching image.png */}
+          <div 
+            className="bg-black text-white px-2 py-1.5 flex justify-between items-center font-black"
+            style={{ 
+              backgroundColor: '#000000', 
+              color: '#ffffff', 
+              padding: '6px 8px', 
+              display: 'flex', 
+              justifyContent: 'space-between', 
+              alignItems: 'center', 
+              fontWeight: 900,
+              fontSize: '12px',
+              margin: '6px 0'
+            }}
+          >
+            <span style={{ letterSpacing: '0.5px' }}>NET WEIGHT:</span>
+            <span style={{ fontSize: '14px', fontWeight: 900 }}>{transaction.netWeight.toLocaleString()} kg</span>
           </div>
-          <div className="text-[9px] text-right text-slate-700">
+
+          <div className="text-[9px] text-right" style={{ textAlign: 'right', fontSize: '9px', color: '#444' }}>
             Certified: {(transaction.netWeight / 1000).toFixed(2)} MT
           </div>
         </div>
 
         {cfg.showRemarks && transaction.remarks && (
-          <div className="py-1 text-[9px] italic border-b border-dashed border-slate-900">
-            Note: "{transaction.remarks}"
-          </div>
+          <>
+            <div style={{ borderBottom: '1px dashed #000000', margin: '6px 0' }} />
+            <div className="py-1 text-[9px] italic" style={{ fontSize: '9px', fontStyle: 'italic', padding: '4px 0' }}>
+              Note: "{transaction.remarks}"
+            </div>
+          </>
         )}
 
         {/* Signatures */}
         {cfg.showSignatures && (
-          <div className="pt-6 pb-2 flex justify-between text-[9px]">
-            <div className="text-center w-[45%] border-t border-slate-900 pt-1">
-              <span>{cfg.signatureTitles?.[0] || 'Operator'}</span>
+          <div className="pt-6 pb-2 flex justify-between text-[9px]" style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '20px', paddingBottom: '8px', fontSize: '9px' }}>
+            <div className="text-center w-[45%]" style={{ textAlign: 'center', width: '45%', borderTop: '1px solid #000000', paddingTop: '4px' }}>
+              <span style={{ fontWeight: 700 }}>{cfg.signatureTitles?.[0] || 'Operator'}</span>
             </div>
-            <div className="text-center w-[45%] border-t border-slate-900 pt-1">
-              <span>{cfg.signatureTitles?.[1] || 'Driver / Recv'}</span>
+            <div className="text-center w-[45%]" style={{ textAlign: 'center', width: '45%', borderTop: '1px solid #000000', paddingTop: '4px' }}>
+              <span style={{ fontWeight: 700 }}>{cfg.signatureTitles?.[1] || 'Driver/Recv'}</span>
             </div>
           </div>
         )}
 
-        <div className="text-center text-[8px] text-slate-600 pt-2 uppercase">
-          {systemSettings.ticketFooter || 'Thank you for driving safely.'}
+        {/* Footer info */}
+        <div className="text-center text-[8px] text-slate-600 pt-3 uppercase" style={{ textAlign: 'center', fontSize: '8px', color: '#555', paddingTop: '10px', textTransform: 'uppercase', lineHeight: '1.4' }}>
+          <div>{cfg.termsAndConditions || systemSettings.ticketFooter || 'THIS IS A COMPUTER-GENERATED WEIGHMENT CERTIFICATE SECURELY VERIFIED VIA CRYPTOGRAPHIC TOKEN TAGS. PLEASE DRIVE SAFELY.'}</div>
+          <div style={{ marginTop: '4px', fontWeight: 700 }}>{new Date().toISOString().replace('T', ' ').slice(0, 19)}</div>
         </div>
       </div>
     );

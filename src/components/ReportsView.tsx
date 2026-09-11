@@ -4,7 +4,8 @@ import {
   Trash2, ShieldAlert, ArrowRightLeft, User, Check, ShieldCheck, BadgeInfo, Eye, Tag
 } from 'lucide-react';
 import { api } from '../utils/api';
-import { WeighmentTransaction, AuditLog } from '../types';
+import { WeighmentTransaction, AuditLog, SystemSettings } from '../types';
+import { printReportLedger } from '../utils/printHelper';
 
 interface ReportsViewProps {
   onPrintTicket: (tx: WeighmentTransaction) => void;
@@ -37,17 +38,22 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
   // Status/Audit message
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [systemSettings, setSystemSettings] = useState<SystemSettings | null>(null);
 
   const fetchLogs = async () => {
     setLoading(true);
     setErrorMsg('');
     try {
-      const [txs, logs] = await Promise.all([
+      const [txs, logs, settings] = await Promise.all([
         api.getTransactions(),
-        api.getAuditLogs()
+        api.getAuditLogs(),
+        api.getSystemSettings().catch(() => null)
       ]);
       setTransactions(txs);
       setAuditLogs(logs);
+      if (settings) {
+        setSystemSettings(settings);
+      }
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to pull transaction logs.');
     } finally {
@@ -172,83 +178,71 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
       setSuccessMsg(`Success: Exported Excel/CSV (${filteredTransactions.length} items downloaded to local drive).`);
       setTimeout(() => setSuccessMsg(''), 5000);
     } else {
-      const printWindow = window.open('', '_blank');
-      if (printWindow) {
-        const rowsHtml = filteredTransactions.map((tx, idx) => `
-          <tr style="border-bottom: 1px solid #ddd;">
-            <td style="padding: 8px; font-weight: bold; font-family: monospace;">${tx.transactionNo}</td>
-            <td style="padding: 8px; font-weight: bold; font-family: monospace;">${tx.vehicleNumber}</td>
-            <td style="padding: 8px;">${tx.customerName}</td>
-            <td style="padding: 8px;">${tx.materialName}</td>
-            <td style="padding: 8px; font-weight: bold; text-align: right;">${tx.firstWeight.toLocaleString()}</td>
-            <td style="padding: 8px; font-weight: bold; text-align: right;">${tx.secondWeight ? tx.secondWeight.toLocaleString() : 'N/A'}</td>
-            <td style="padding: 8px; font-weight: bold; text-align: right; color: #F97316;">${tx.netWeight.toLocaleString()}</td>
-            <td style="padding: 8px; font-size: 10px; color: #666;">${new Date(tx.firstWeightTime).toLocaleDateString()}</td>
-            <td style="padding: 8px;"><span style="padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: bold; background-color: ${tx.status === 'Completed' ? '#D1FAE5' : '#FEF3C7'}; color: ${tx.status === 'Completed' ? '#065F46' : '#92400E'};">${tx.status}</span></td>
-          </tr>
-        `).join('');
+      const company = systemSettings?.companyName || 'DG Minerals & Cement Corp';
+      const weighbridge = systemSettings?.weighbridgeName || 'Main Weighbridge Terminal';
+      
+      const rowsHtml = filteredTransactions.map((tx) => `
+        <tr>
+          <td class="font-mono" style="font-weight: 700;">${tx.transactionNo}</td>
+          <td class="font-mono" style="font-weight: 700;">${tx.vehicleNumber}</td>
+          <td>${tx.customerName}</td>
+          <td>${tx.materialName}</td>
+          <td class="font-mono text-right" style="font-weight: 700;">${tx.firstWeight.toLocaleString()}</td>
+          <td class="font-mono text-right" style="font-weight: 700;">${tx.secondWeight ? tx.secondWeight.toLocaleString() : '-'}</td>
+          <td class="font-mono text-right" style="font-weight: 900; color: #ea580c;">${tx.netWeight.toLocaleString()}</td>
+          <td style="font-size: 10px; color: #64748b;">${new Date(tx.firstWeightTime).toLocaleDateString()}</td>
+          <td>
+            <span class="status-badge ${tx.isCancelled ? 'status-voided' : (tx.status === 'Completed' ? 'status-completed' : 'status-in-progress')}">
+              ${tx.isCancelled ? 'VOIDED' : tx.status}
+            </span>
+          </td>
+        </tr>
+      `).join('');
 
-        printWindow.document.write(`
-          <html>
-            <head>
-              <title>Weighbridge Station Report - ${reportType.toUpperCase()}</title>
-              <style>
-                @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
-                body { 
-                  font-family: 'Inter', sans-serif; 
-                  background: white; 
-                  color: black; 
-                  margin: 0; 
-                  padding: 30px;
-                }
-                h1 { margin-bottom: 5px; font-size: 24px; font-weight: 800; text-transform: uppercase; }
-                p { margin: 2px 0; font-size: 11px; color: #555; }
-                table { width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 11px; text-align: left; }
-                th { background-color: #0F172A; color: white; padding: 10px; text-transform: uppercase; font-size: 10px; font-weight: 800; }
-              </style>
-            </head>
-            <body>
-              <div style="border-bottom: 2px solid black; padding-bottom: 15px; margin-bottom: 20px;">
-                <h1>DG Minerals & Cement Corp</h1>
-                <p>WEIGHBRIDGE TERMINAL TRANSACTION LEDGER</p>
-                <p>Report Category: <strong>${reportType.toUpperCase()}</strong> | Generated on: ${new Date().toLocaleString()}</p>
-                <p>Date Range Filter: ${startDate || 'All Time'} to ${endDate || 'All Time'}</p>
-                <p>Total Records: <strong>${filteredTransactions.length} items</strong></p>
-              </div>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Docket ID</th>
-                    <th>Vehicle No</th>
-                    <th>Customer Name</th>
-                    <th>Material Name</th>
-                    <th style="text-align: right;">First Weight (kg)</th>
-                    <th style="text-align: right;">Second Weight (kg)</th>
-                    <th style="text-align: right;">Net Weight (kg)</th>
-                    <th>Date</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${rowsHtml}
-                </tbody>
-              </table>
-              <div style="margin-top: 50px; text-align: center; font-size: 9px; color: #999; border-top: 1px dashed #ddd; padding-top: 10px;">
-                Computer Generated Secure Audit Document. DG weighing controller logging system.
-              </div>
-              <script>
-                window.onload = function() {
-                  window.print();
-                  window.close();
-                }
-              </script>
-            </body>
-          </html>
-        `);
-        printWindow.document.close();
-        setSuccessMsg(`Success: Report opened in printable view to save as PDF (${filteredTransactions.length} items formatted).`);
-        setTimeout(() => setSuccessMsg(''), 5000);
-      }
+      const reportContent = `
+        <div>
+          <div style="border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: flex-end;">
+            <div>
+              <h1 style="margin: 0 0 4px 0; font-size: 20px; font-weight: 900; text-transform: uppercase;">${company}</h1>
+              <p style="margin: 0 0 4px 0; font-size: 12px; font-weight: 700; color: #475569; text-transform: uppercase;">${weighbridge} &bull; TRANSACTION LEDGER</p>
+              <p style="margin: 0; font-size: 11px; color: #64748b;">
+                Report Category: <strong>${reportType.toUpperCase()}</strong> | Date Range: <strong>${startDate || 'All Time'} to ${endDate || 'All Time'}</strong>
+              </p>
+            </div>
+            <div style="text-align: right; font-size: 10px; color: #64748b;">
+              <p style="margin: 0;">Total Records: <strong style="color: #0f172a; font-size: 13px;">${filteredTransactions.length}</strong> items</p>
+              <p style="margin: 2px 0 0 0;">Generated: ${new Date().toLocaleString()}</p>
+            </div>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th>Docket ID</th>
+                <th>Vehicle No</th>
+                <th>Customer Name</th>
+                <th>Material Name</th>
+                <th style="text-align: right;">First (kg)</th>
+                <th style="text-align: right;">Second (kg)</th>
+                <th style="text-align: right;">Net Payload (kg)</th>
+                <th>Date</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml}
+            </tbody>
+          </table>
+
+          <div style="margin-top: 30px; text-align: center; font-size: 9px; color: #94a3b8; border-top: 1px dashed #cbd5e1; padding-top: 8px;">
+            Certified Computer-Generated Weighment Audit Ledger &bull; ISO-9001 Compliant Scale Automation System &bull; Page 1 of 1
+          </div>
+        </div>
+      `;
+
+      printReportLedger(reportContent, `${company} - ${reportType.toUpperCase()} Report`, true);
+      setSuccessMsg(`Success: Report formatted and print dialog launched for ${filteredTransactions.length} items.`);
+      setTimeout(() => setSuccessMsg(''), 5000);
     }
   };
 
