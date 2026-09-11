@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Settings, Radio, Building2, ShieldCheck, Check, AlertTriangle, RefreshCw, Sliders, Camera, Video
+  Settings, Radio, Building2, ShieldCheck, Check, AlertTriangle, RefreshCw, Sliders, Camera, Video, Printer
 } from 'lucide-react';
 import { api } from '../utils/api';
-import { WeighingControllerSettings, SystemSettings, UserDefinedFieldConfig } from '../types';
+import { WeighingControllerSettings, SystemSettings, UserDefinedFieldConfig, PrintFormatSettings } from '../types';
 import CCTVSettingsCard from './CCTVSettingsCard';
+import PrintDesignerCard from './PrintDesignerCard';
+import { DEFAULT_PRINT_SETTINGS } from './TicketTemplate';
 
 interface SettingsViewProps {
   onSettingsSaved: () => void;
@@ -75,8 +77,11 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
   const [successMsg, setSuccessMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
 
+  // Printout Designer State
+  const [printFormat, setPrintFormat] = useState<PrintFormatSettings>(DEFAULT_PRINT_SETTINGS);
+
   // Tab selector state
-  const [activeTab, setActiveTab] = useState<'all' | 'cctv' | 'controller' | 'branding' | 'udf'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'print_designer' | 'cctv' | 'controller' | 'branding' | 'udf'>('all');
 
   // Fetch current configs
   const loadSettings = async () => {
@@ -123,6 +128,13 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
 
       if (sys.udfConfigs && Array.isArray(sys.udfConfigs) && sys.udfConfigs.length > 0) {
         setUdfConfigs(sys.udfConfigs);
+      }
+
+      if (sys.printFormat) {
+        setPrintFormat({
+          ...DEFAULT_PRINT_SETTINGS,
+          ...sys.printFormat
+        });
       }
 
       setSimWeight(scale.weight);
@@ -305,13 +317,50 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
         showDriver,
         showTransporter,
         showCctv,
-        accentColor
+        accentColor,
+        printFormat
       });
       setSuccessMsg('Branding and customizable ticket configurations saved.');
       onSettingsSaved();
       setTimeout(() => setSuccessMsg(''), 4000);
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to save branding.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Save Dedicated Docket & Printout Format Configuration
+  const handleSavePrintFormat = async () => {
+    if (!hasWritePrivilege()) {
+      alert('Access Denied: Settings modification rules apply.');
+      return;
+    }
+    setLoading(true);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const current = await api.getSystemSettings();
+      await api.saveSystemSettings({
+        ...current,
+        companyName,
+        weighbridgeName,
+        ticketTitle,
+        ticketFooter,
+        showRfid,
+        showDriver,
+        showTransporter,
+        showCctv,
+        accentColor,
+        udfConfigs,
+        printFormat
+      });
+      setSuccessMsg('Docket Printout Format & 1-Page Layout configuration saved successfully!');
+      onSettingsSaved();
+      setTimeout(() => setSuccessMsg(''), 4000);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to save print format.');
+      setTimeout(() => setErrorMsg(''), 5000);
     } finally {
       setLoading(false);
     }
@@ -394,7 +443,8 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
       <div className="flex flex-wrap items-center gap-2 p-2 bg-slate-100 border-2 border-slate-950 rounded-xl shadow-[2px_2px_0px_#000]">
         {[
           { id: 'all', label: 'All Settings', icon: Settings },
-          { id: 'cctv', label: 'IP CCTV Cameras', icon: Camera, highlight: true },
+          { id: 'print_designer', label: 'Docket & Printout Designer', icon: Printer, highlight: true },
+          { id: 'cctv', label: 'IP CCTV Cameras', icon: Camera, highlight: false },
           { id: 'controller', label: 'Controller & Scale', icon: Radio },
           { id: 'branding', label: 'Company & Docket', icon: Building2 },
           { id: 'udf', label: 'Custom Fields (UDF)', icon: Sliders },
@@ -424,7 +474,33 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
 
       <div id="settings-view-main" className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       
-      {/* 0. IP CCTV CAMERAS SETTINGS CARD */}
+      {/* 0. DOCKET & PRINTOUT FORMAT DESIGNER & LIVE PREVIEW */}
+      {(activeTab === 'all' || activeTab === 'print_designer') && (
+        <PrintDesignerCard
+          printFormat={printFormat}
+          onChangePrintFormat={setPrintFormat}
+          systemSettings={{
+            companyName,
+            weighbridgeName,
+            ticketTitle,
+            ticketFooter,
+            showRfid,
+            showDriver,
+            showTransporter,
+            showCctv,
+            accentColor,
+            udfConfigs,
+            printFormat
+          }}
+          hasWritePrivilege={hasWritePrivilege()}
+          loading={loading}
+          onSave={handleSavePrintFormat}
+          onSuccess={msg => { setSuccessMsg(msg); setTimeout(() => setSuccessMsg(''), 4000); }}
+          onError={msg => { setErrorMsg(msg); setTimeout(() => setErrorMsg(''), 5000); }}
+        />
+      )}
+
+      {/* 1. IP CCTV CAMERAS SETTINGS CARD */}
       {(activeTab === 'all' || activeTab === 'cctv') && (
         <CCTVSettingsCard
           hasWritePrivilege={hasWritePrivilege()}
@@ -962,6 +1038,20 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
                   className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none resize-none"
                 />
               </div>
+            </div>
+
+            <div className="bg-orange-50 border-2 border-[#F97316] rounded-xl p-3.5 flex items-center justify-between">
+              <div>
+                <p className="text-xs font-black text-slate-950 font-mono uppercase">Need Advanced 1-Page Layout Customization?</p>
+                <p className="text-[10px] text-slate-600 font-bold">Configure margins, CCTV thumbnail limits, signature blocks, and see a live real-time preview.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('print_designer')}
+                className="px-3.5 py-1.5 bg-[#F97316] text-white rounded-lg text-xs font-mono font-black uppercase tracking-wider border border-slate-950 shadow-[2px_2px_0px_#000] hover:bg-[#EA580C] shrink-0"
+              >
+                Open Print Designer &rarr;
+              </button>
             </div>
 
             {hasWritePrivilege() && (

@@ -202,7 +202,26 @@ const DEFAULT_STATE: DBState = {
       { id: 'udf5', enabled: false, label: 'UDF Field 5', type: 'textbox', dataType: 'text', mandatory: false, options: [] },
       { id: 'udf6', enabled: false, label: 'UDF Field 6', type: 'textbox', dataType: 'text', mandatory: false, options: [] },
       { id: 'udf7', enabled: false, label: 'UDF Field 7', type: 'textbox', dataType: 'text', mandatory: false, options: [] }
-    ]
+    ],
+    printFormat: {
+      paperSize: 'A4',
+      layoutStyle: 'compact',
+      cctvPrintHeight: 'compact',
+      showCompanyHeader: true,
+      showCctvImages: true,
+      showSignatures: true,
+      showBarcode: true,
+      showQrCode: true,
+      showSupplierDestination: true,
+      showUdfFields: true,
+      showRemarks: true,
+      showWeightsBreakdown: true,
+      fontSizeScale: 'compact',
+      copiesCount: 1,
+      headerSubtitle: 'Certified Weighment & Dispatch Ticket',
+      termsAndConditions: 'Goods once weighed and dispatched cannot be re-weighed without authorization. Drivers must check tare/gross before leaving scale.',
+      signatureTitles: ['Weighbridge Operator', 'Driver Signature', 'Security / Gate Clearance']
+    }
   },
   cctv_settings: {
     enabled: true,
@@ -711,6 +730,13 @@ export class DB {
       // Already exists
     }
 
+    try {
+      await this.run(`ALTER TABLE system_settings ADD COLUMN printFormat TEXT NULL`);
+      console.log(`[Migration] Column "printFormat" added to system_settings.`);
+    } catch (err) {
+      // Already exists
+    }
+
     const controllerCols = [
       { name: 'comPort', type: 'TEXT' },
       { name: 'baudRate', type: 'INTEGER' },
@@ -822,7 +848,8 @@ export class DB {
           showTransporter: sys.showTransporter === 1,
           showCctv: sys.showCctv === 1,
           accentColor: sys.accentColor || 'orange',
-          udfConfigs: sys.udfConfigs ? JSON.parse(sys.udfConfigs) : DEFAULT_STATE.system_settings.udfConfigs
+          udfConfigs: sys.udfConfigs ? JSON.parse(sys.udfConfigs) : DEFAULT_STATE.system_settings.udfConfigs,
+          printFormat: sys.printFormat ? JSON.parse(sys.printFormat) : DEFAULT_STATE.system_settings.printFormat
         };
         break;
       case 'audit_logs':
@@ -1128,8 +1155,13 @@ export class DB {
     cachedState.system_settings = settings;
     persistJsonDebounced();
     this.run('DELETE FROM system_settings').then(() => {
-      this.run(`INSERT INTO system_settings (id, companyName, weighbridgeName, ticketTitle, ticketFooter, showRfid, showDriver, showTransporter, showCctv, accentColor, udfConfigs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
-        ['sys_1', settings.companyName, settings.weighbridgeName, settings.ticketTitle || null, settings.ticketFooter || null, settings.showRfid ? 1 : 0, settings.showDriver ? 1 : 0, settings.showTransporter ? 1 : 0, settings.showCctv ? 1 : 0, settings.accentColor || 'orange', JSON.stringify(settings.udfConfigs || [])]);
+      this.run(`INSERT INTO system_settings (id, companyName, weighbridgeName, ticketTitle, ticketFooter, showRfid, showDriver, showTransporter, showCctv, accentColor, udfConfigs, printFormat) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+        ['sys_1', settings.companyName, settings.weighbridgeName, settings.ticketTitle || null, settings.ticketFooter || null, settings.showRfid ? 1 : 0, settings.showDriver ? 1 : 0, settings.showTransporter ? 1 : 0, settings.showCctv ? 1 : 0, settings.accentColor || 'orange', JSON.stringify(settings.udfConfigs || []), JSON.stringify(settings.printFormat || {})])
+        .catch(() => {
+          // Fallback if printFormat column hasn't migrated yet
+          this.run(`INSERT INTO system_settings (id, companyName, weighbridgeName, ticketTitle, ticketFooter, showRfid, showDriver, showTransporter, showCctv, accentColor, udfConfigs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+            ['sys_1', settings.companyName, settings.weighbridgeName, settings.ticketTitle || null, settings.ticketFooter || null, settings.showRfid ? 1 : 0, settings.showDriver ? 1 : 0, settings.showTransporter ? 1 : 0, settings.showCctv ? 1 : 0, settings.accentColor || 'orange', JSON.stringify(settings.udfConfigs || [])]);
+        });
     }).catch(err => console.error('[SQL ENGINE] Failed to persist system settings:', err));
   }
 

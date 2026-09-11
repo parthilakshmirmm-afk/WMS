@@ -95,6 +95,7 @@ export interface WeighmentTransaction {
   isCancelled?: boolean;
   cancelReason?: string;
   source?: string;
+  supplierName?: string;
   destination?: string;
   udf1?: string;
   udf2?: string;
@@ -159,6 +160,30 @@ export interface CCTVSettings {
   exitCamera: CameraConfig;
 }
 
+export type PrintPaperSize = 'A4' | 'A5_landscape' | 'Thermal_3inch';
+export type PrintLayoutStyle = 'compact' | 'classic' | 'modern';
+export type CctvPrintHeight = 'compact' | 'medium' | 'mini' | 'none';
+
+export interface PrintFormatSettings {
+  paperSize: PrintPaperSize;
+  layoutStyle: PrintLayoutStyle;
+  cctvPrintHeight: CctvPrintHeight;
+  showCompanyHeader: boolean;
+  showCctvImages: boolean;
+  showSignatures: boolean;
+  showBarcode: boolean;
+  showQrCode: boolean;
+  showSupplierDestination: boolean;
+  showUdfFields: boolean;
+  showRemarks: boolean;
+  showWeightsBreakdown: boolean;
+  fontSizeScale: 'compact' | 'standard';
+  copiesCount: number;
+  headerSubtitle?: string;
+  termsAndConditions?: string;
+  signatureTitles?: [string, string, string];
+}
+
 export interface SystemSettings {
   companyName: string;
   weighbridgeName: string;
@@ -170,6 +195,7 @@ export interface SystemSettings {
   showCctv?: boolean;
   accentColor?: 'orange' | 'emerald' | 'slate' | 'blue';
   udfConfigs?: UserDefinedFieldConfig[];
+  printFormat?: PrintFormatSettings;
 }
 
 export interface AuditLog {
