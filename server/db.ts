@@ -81,10 +81,10 @@ const DEFAULT_STATE: DBState = {
     { id: 'u_viewer', username: 'viewer', roleId: 'r_viewer', status: 'Active', createdAt: new Date().toISOString(), passwordHash: hashPassword('view123') }
   ],
   vehicles: [
-    { id: 'v1', vehicleNumber: 'MH-12-PQ-9876', rfidTag: 'RFID001', vehicleType: '10-Wheeler Truck', tareWeight: 8500, defaultCustomerId: 'c1', defaultMaterialId: 'm1', defaultTransporterId: 't1', defaultDriverId: 'd1', status: 'Active' },
-    { id: 'v2', vehicleNumber: 'MH-14-XY-5544', rfidTag: 'RFID002', vehicleType: '12-Wheeler Tipper', tareWeight: 11200, defaultCustomerId: 'c2', defaultMaterialId: 'm2', defaultTransporterId: 't2', defaultDriverId: 'd2', status: 'Active' },
-    { id: 'v3', vehicleNumber: 'KA-03-MN-1212', rfidTag: 'RFID003', vehicleType: '6-Wheeler Dumper', tareWeight: 6200, defaultCustomerId: 'c1', defaultMaterialId: 'm3', defaultTransporterId: 't1', defaultDriverId: 'd3', status: 'Active' },
-    { id: 'v4', vehicleNumber: 'DL-01-AB-1234', rfidTag: 'RFID004', vehicleType: '18-Wheeler Trailer', tareWeight: 14500, status: 'Active' }
+    { id: 'v1', vehicleNumber: 'MH-12-PQ-9876', rfidTag: 'RFID001', vehicleType: '10-Wheeler Truck', tareWeight: 8500, defaultCustomerId: 'c1', defaultMaterialId: 'm1', defaultTransporterId: 't1', defaultDriverId: 'd1', defaultSource: 'Quarry Pit #4', defaultDestination: 'Pune Plant Bay 2', status: 'Active' },
+    { id: 'v2', vehicleNumber: 'MH-14-XY-5544', rfidTag: 'RFID002', vehicleType: '12-Wheeler Tipper', tareWeight: 11200, defaultCustomerId: 'c2', defaultMaterialId: 'm2', defaultTransporterId: 't2', defaultDriverId: 'd2', defaultSource: 'Mine Shaft North', defaultDestination: 'Blast Furnace #1', status: 'Active' },
+    { id: 'v3', vehicleNumber: 'KA-03-MN-1212', rfidTag: 'RFID003', vehicleType: '6-Wheeler Dumper', tareWeight: 6200, defaultCustomerId: 'c1', defaultMaterialId: 'm3', defaultTransporterId: 't1', defaultDriverId: 'd3', defaultSource: 'Silo Yard A', defaultDestination: 'Harbor Terminal 3', status: 'Active' },
+    { id: 'v4', vehicleNumber: 'DL-01-AB-1234', rfidTag: 'RFID004', vehicleType: '18-Wheeler Trailer', tareWeight: 14500, defaultSource: 'Central Depot', defaultDestination: 'Warehouse East', status: 'Active' }
   ],
   customers: [
     { id: 'c1', customerCode: 'CUST-001', customerName: 'UltraTech Cement Ltd', address: 'Plot 45, Industrial Zone, Pune', contactPerson: 'Ramesh Kumar', phone: '9876543210', email: 'ramesh@ultratech.com', status: 'Active' },
@@ -430,6 +430,8 @@ export class DB {
         defaultMaterialId VARCHAR(50),
         defaultTransporterId VARCHAR(50),
         defaultDriverId VARCHAR(50),
+        defaultSource VARCHAR(100),
+        defaultDestination VARCHAR(100),
         status VARCHAR(20)
       )`,
       `CREATE TABLE IF NOT EXISTS customers (
@@ -576,6 +578,8 @@ export class DB {
           defaultMaterialId TEXT,
           defaultTransporterId TEXT,
           defaultDriverId TEXT,
+          defaultSource TEXT,
+          defaultDestination TEXT,
           status TEXT
         )`);
         sqliteDB?.run(`CREATE TABLE IF NOT EXISTS customers (
@@ -1027,8 +1031,8 @@ export class DB {
     persistJsonDebounced();
     this.run('DELETE FROM vehicles').then(() => {
       for (const item of vehicles) {
-        this.run(`INSERT INTO vehicles (id, vehicleNumber, rfidTag, vehicleType, tareWeight, defaultCustomerId, defaultMaterialId, defaultTransporterId, defaultDriverId, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
-          [item.id, item.vehicleNumber, item.rfidTag, item.vehicleType, item.tareWeight, item.defaultCustomerId || null, item.defaultMaterialId || null, item.defaultTransporterId || null, item.defaultDriverId || null, item.status]);
+        this.run(`INSERT INTO vehicles (id, vehicleNumber, rfidTag, vehicleType, tareWeight, defaultCustomerId, defaultMaterialId, defaultTransporterId, defaultDriverId, defaultSource, defaultDestination, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.vehicleNumber, item.rfidTag, item.vehicleType, item.tareWeight, item.defaultCustomerId || null, item.defaultMaterialId || null, item.defaultTransporterId || null, item.defaultDriverId || null, item.defaultSource || null, item.defaultDestination || null, item.status]);
       }
     }).catch(err => console.error('[SQL ENGINE] Failed to persist vehicles:', err));
   }

@@ -31,6 +31,8 @@ export interface Vehicle {
   defaultMaterialId?: string;
   defaultTransporterId?: string;
   defaultDriverId?: string;
+  defaultSource?: string;
+  defaultDestination?: string;
   status: 'Active' | 'Inactive';
 }
 

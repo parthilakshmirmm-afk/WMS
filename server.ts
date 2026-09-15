@@ -462,6 +462,8 @@ app.get('/api/rfid/lookup/:tag', (req: Request, res: Response) => {
     materialName: material ? material.materialName : '',
     transporterName: transporter ? transporter.transporterName : '',
     driverName: driver ? driver.driverName : '',
+    defaultSource: vehicle.defaultSource || '',
+    defaultDestination: vehicle.defaultDestination || '',
     vehicleType: vehicle.vehicleType
   });
 });

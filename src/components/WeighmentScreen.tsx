@@ -198,6 +198,9 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
       const matchedDriver = drivers.find(d => d.driverName === details.driverName);
       if (matchedDriver) setSelectedDriverId(matchedDriver.id || matchedDriver.driverName);
 
+      if (details.defaultSource) setSource(details.defaultSource);
+      if (details.defaultDestination) setDestination(details.defaultDestination);
+
       setSuccessMessage(`RFID Scanned: Loaded vehicle ${details.vehicleNumber}`);
       setTimeout(() => setSuccessMessage(''), 4000);
 
@@ -222,6 +225,9 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
       
       const matchD = drivers.find(d => d.id === vehicle.defaultDriverId || d.driverName === vehicle.defaultDriverId);
       setSelectedDriverId(matchD ? matchD.id || matchD.driverName : '');
+
+      if (vehicle.defaultSource) setSource(vehicle.defaultSource);
+      if (vehicle.defaultDestination) setDestination(vehicle.defaultDestination);
     }
   };
 

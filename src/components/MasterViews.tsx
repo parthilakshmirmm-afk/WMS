@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Database, Plus, Edit2, Trash2, Search, Filter, RefreshCw, X, Check, ShieldAlert,
-  Truck, Building2, Package, TruckIcon, UserSquare2, Eye, Tag
+  Truck, Building2, Package, TruckIcon, UserSquare2, Eye, Tag,
+  Scale, Radio, MapPin, Navigation, Download, AlertTriangle, CheckCircle2
 } from 'lucide-react';
 import { api } from '../utils/api';
-import { Vehicle, Customer, Material, Transporter, Driver } from '../types';
+import { Vehicle, Customer, Material, Transporter, Driver, WeighingControllerSettings } from '../types';
 
 interface MasterViewsProps {
   initialTab?: string;
@@ -33,7 +34,8 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
   // Individual record form values
   const [vehicleForm, setVehicleForm] = useState<Partial<Vehicle>>({
     vehicleNumber: '', rfidTag: '', vehicleType: '10-Wheeler Truck', tareWeight: 0,
-    defaultCustomerId: '', defaultMaterialId: '', defaultTransporterId: '', defaultDriverId: '', status: 'Active'
+    defaultCustomerId: '', defaultMaterialId: '', defaultTransporterId: '', defaultDriverId: '',
+    defaultSource: '', defaultDestination: '', status: 'Active'
   });
   const [customerForm, setCustomerForm] = useState<Partial<Customer>>({
     customerCode: '', customerName: '', address: '', contactPerson: '', phone: '', email: '', status: 'Active'
@@ -47,6 +49,14 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
   const [driverForm, setDriverForm] = useState<Partial<Driver>>({
     driverName: '', mobileNumber: '', licenseNumber: '', transporterName: '', status: 'Active'
   });
+
+  // Weighing Controller & Live Tare Weight State
+  const [controllerSettings, setControllerSettings] = useState<WeighingControllerSettings | null>(null);
+  const [liveScaleWeight, setLiveScaleWeight] = useState<number>(0);
+  const [isScaleConnected, setIsScaleConnected] = useState<boolean>(false);
+  const [isScaleStable, setIsScaleStable] = useState<boolean>(true);
+  const [scaleReadingLoading, setScaleReadingLoading] = useState<boolean>(false);
+  const [tareCaptureFeedback, setTareCaptureFeedback] = useState<string>('');
 
   // Fetch all databases
   const fetchAllData = async () => {
@@ -65,6 +75,19 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
       setMaterials(m);
       setTransporters(t);
       setDrivers(d);
+
+      // Also check controller settings for weighing scale integration
+      try {
+        const ctrl = await api.getControllerSettings();
+        if (ctrl) {
+          setControllerSettings(ctrl);
+          if (ctrl.status === 'Connected') {
+            setIsScaleConnected(true);
+          }
+        }
+      } catch (err) {
+        // Controller settings optional
+      }
     } catch (e: any) {
       setErrorMsg(e.message || 'Failed to sync master databases');
     } finally {
@@ -75,6 +98,94 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
   useEffect(() => {
     fetchAllData();
   }, [activeTab]);
+
+  // Poll live weight from controller periodically when on vehicles tab
+  useEffect(() => {
+    let timer: NodeJS.Timeout;
+    const fetchLiveScale = async () => {
+      try {
+        const scale = await api.getLiveWeight();
+        setLiveScaleWeight(scale.weight || 0);
+        const connected = Boolean((scale as any).isSocketActive || controllerSettings?.status === 'Connected');
+        setIsScaleConnected(connected);
+        if (scale.isStable !== undefined) {
+          setIsScaleStable(scale.isStable);
+        }
+      } catch (err) {
+        // scale offline
+      }
+    };
+
+    if (activeTab === 'vehicles') {
+      fetchLiveScale();
+      timer = setInterval(fetchLiveScale, 1500);
+    }
+
+    return () => {
+      if (timer) clearInterval(timer);
+    };
+  }, [activeTab, controllerSettings?.status]);
+
+  // Capture tare weight from controller into vehicle form
+  const handleCaptureTareFromController = async () => {
+    setScaleReadingLoading(true);
+    setTareCaptureFeedback('');
+    try {
+      const scale = await api.getLiveWeight();
+      const weight = scale.weight !== undefined ? scale.weight : liveScaleWeight;
+      const connected = Boolean((scale as any).isSocketActive || controllerSettings?.status === 'Connected');
+      setIsScaleConnected(connected);
+
+      if (!connected && weight === 0) {
+        setErrorMsg('Weighing controller is not connected. Please enter tare weight manually.');
+        return;
+      }
+
+      setVehicleForm(prev => ({ ...prev, tareWeight: weight }));
+      setTareCaptureFeedback(`Captured ${weight.toLocaleString()} kg from scale controller (${scale.isStable !== false ? 'STABLE' : 'MOTION'})`);
+      setTimeout(() => setTareCaptureFeedback(''), 4000);
+    } catch (err: any) {
+      setErrorMsg('Failed to read from controller. Manual tare entry available.');
+    } finally {
+      setScaleReadingLoading(false);
+    }
+  };
+
+  // Re-check / test controller connection
+  const handleCheckControllerConnection = async () => {
+    setScaleReadingLoading(true);
+    try {
+      const [ctrl, scale] = await Promise.all([
+        api.getControllerSettings(),
+        api.getLiveWeight()
+      ]);
+      setControllerSettings(ctrl);
+      setLiveScaleWeight(scale.weight || 0);
+      const connected = Boolean((scale as any).isSocketActive || ctrl.status === 'Connected');
+      setIsScaleConnected(connected);
+      if (connected) {
+        showFeedback(`Controller Online (${ctrl.ipAddress || 'Scale'}:${ctrl.portNumber || ''}). Live weight: ${scale.weight.toLocaleString()} kg.`);
+      } else {
+        showFeedback('', 'Weighing controller is currently OFFLINE / Unreachable.');
+      }
+    } catch (err: any) {
+      setIsScaleConnected(false);
+      showFeedback('', 'Controller communication error. Manual entry active.');
+    } finally {
+      setScaleReadingLoading(false);
+    }
+  };
+
+  // Unique suggestions for Data Source & Destination
+  const uniqueSources = Array.from(new Set([
+    'Quarry Pit #4', 'Mine Shaft North', 'Silo Yard A', 'Central Depot', 'Dock Berth 2',
+    ...vehicles.map(v => v.defaultSource).filter(Boolean)
+  ])) as string[];
+
+  const uniqueDestinations = Array.from(new Set([
+    'Pune Plant Bay 2', 'Blast Furnace #1', 'Harbor Terminal 3', 'Warehouse East', 'Export Railhead',
+    ...vehicles.map(v => v.defaultDestination).filter(Boolean)
+  ])) as string[];
 
   const hasWritePrivilege = () => {
     return userPrivileges.includes('manage_vehicles'); // Unified write checks
@@ -125,7 +236,19 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
     setEditId(null);
     
     // reset form builders
-    setVehicleForm({ vehicleNumber: '', rfidTag: '', vehicleType: '10-Wheeler Truck', tareWeight: 0, defaultCustomerId: '', defaultMaterialId: '', defaultTransporterId: '', defaultDriverId: '', status: 'Active' });
+    setVehicleForm({ 
+      vehicleNumber: '', 
+      rfidTag: '', 
+      vehicleType: '10-Wheeler Truck', 
+      tareWeight: 0, 
+      defaultCustomerId: '', 
+      defaultMaterialId: '', 
+      defaultTransporterId: '', 
+      defaultDriverId: '', 
+      defaultSource: '',
+      defaultDestination: '',
+      status: 'Active' 
+    });
     setCustomerForm({ customerCode: '', customerName: '', address: '', contactPerson: '', phone: '', email: '', status: 'Active' });
     setMaterialForm({ materialCode: '', materialName: '', unit: 'MT', description: '', status: 'Active' });
     setTransporterForm({ transporterCode: '', transporterName: '', phone: '', email: '', status: 'Active' });
@@ -144,7 +267,11 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
     setEditId(record.id || record.licenseNumber); // fallback driver primary
 
     if (activeTab === 'vehicles') {
-      setVehicleForm(record);
+      setVehicleForm({
+        ...record,
+        defaultSource: record.defaultSource || '',
+        defaultDestination: record.defaultDestination || ''
+      });
     } else if (activeTab === 'customers') {
       setCustomerForm(record);
     } else if (activeTab === 'materials') {
@@ -253,14 +380,121 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
               </select>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-500 uppercase">Known Tare Weight (kg)</label>
-              <input 
-                type="number" 
-                value={vehicleForm.tareWeight || ''}
-                placeholder="8500"
-                onChange={e => setVehicleForm({...vehicleForm, tareWeight: Number(e.target.value)})}
-                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-mono font-bold text-slate-900 focus:ring-2 focus:ring-blue-500 outline-none"
-              />
+              <label className="block text-xs font-semibold text-slate-500 uppercase">Tare Weight Source</label>
+              <div className="mt-1 p-2.5 bg-slate-100 border border-slate-300 rounded-lg text-xs font-semibold text-slate-700 flex items-center justify-between">
+                <span>{isScaleConnected ? 'Scale Controller Detected' : 'Manual Entry Active'}</span>
+                <span className={`w-2 h-2 rounded-full ${isScaleConnected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-400'}`}></span>
+              </div>
+            </div>
+          </div>
+
+          {/* Dedicated Tare Weight Controller & Entry Section */}
+          <div className="bg-slate-50 border-2 border-slate-200 rounded-xl p-3.5 space-y-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Scale className="w-4 h-4 text-slate-900" />
+                <span className="text-xs font-black text-slate-900 uppercase font-mono tracking-wider">
+                  Tare Weight Configuration
+                </span>
+              </div>
+              
+              {/* Controller Connection Status Indicator */}
+              <div className="flex items-center gap-2">
+                {isScaleConnected ? (
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-black font-mono text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full border border-emerald-300">
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                    CONTROLLER CONNECTED
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-black font-mono text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full border border-amber-300">
+                    <Radio className="w-2.5 h-2.5 text-amber-600" />
+                    CONTROLLER OFFLINE
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCheckControllerConnection}
+                  disabled={scaleReadingLoading}
+                  title="Check / Refresh Controller Connection"
+                  className="p-1 text-slate-500 hover:text-slate-900 hover:bg-slate-200 rounded transition-colors"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${scaleReadingLoading ? 'animate-spin' : ''}`} />
+                </button>
+              </div>
+            </div>
+
+            {/* Read Tare from Controller (if connected) */}
+            {isScaleConnected ? (
+              <div className="bg-white border border-emerald-200 rounded-lg p-3 space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="text-slate-600 font-medium">
+                    Scale Link: <strong className="font-mono text-slate-900">{controllerSettings?.ipAddress || 'Weighing Controller'}:{controllerSettings?.portNumber || '8001'}</strong>
+                  </span>
+                  <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${isScaleStable ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                    {isScaleStable ? '● SCALE STABLE' : '▲ SCALE MOTION'}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-3 bg-slate-900 text-white rounded-lg px-3.5 py-2.5">
+                  <div>
+                    <span className="text-[10px] uppercase font-mono font-bold text-slate-400 block">Live Controller Weight</span>
+                    <span className="text-xl font-black font-mono tracking-tight text-emerald-400">
+                      {liveScaleWeight.toLocaleString()} <span className="text-xs text-slate-400">kg</span>
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCaptureTareFromController}
+                    disabled={scaleReadingLoading}
+                    className="flex items-center gap-1.5 px-3.5 py-2 bg-[#F97316] hover:bg-orange-600 active:scale-95 text-white text-xs font-black uppercase font-mono rounded shadow transition-all"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Read Tare from Controller
+                  </button>
+                </div>
+
+                {tareCaptureFeedback && (
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-700 bg-emerald-50 p-1.5 rounded border border-emerald-200">
+                    <Check className="w-3.5 h-3.5 text-emerald-600" /> {tareCaptureFeedback}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="bg-amber-50 border border-amber-200 rounded-lg p-2.5 flex items-start gap-2 text-xs text-amber-900">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold">Weighing Controller Disconnected</p>
+                  <p className="text-[11px] text-amber-800">
+                    No active controller link detected. Manual entry of tare weight is enabled below.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* Tare Weight Input Field (allows manual entry or review of controller-read value) */}
+            <div>
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-semibold text-slate-700 uppercase">
+                  Vehicle Tare Weight (kg) *
+                </label>
+                <span className="text-[10px] text-slate-500 font-medium">
+                  {isScaleConnected ? 'Read from controller above or edit manually' : 'Enter known tare weight manually'}
+                </span>
+              </div>
+              <div className="relative mt-1">
+                <input 
+                  type="number" 
+                  required
+                  min="0"
+                  step="1"
+                  value={vehicleForm.tareWeight !== undefined ? vehicleForm.tareWeight : ''}
+                  placeholder="e.g. 8500"
+                  onChange={e => setVehicleForm({...vehicleForm, tareWeight: Number(e.target.value)})}
+                  className="w-full p-2.5 bg-white border border-slate-300 rounded-lg text-sm font-mono font-black text-slate-900 focus:ring-2 focus:ring-blue-500 outline-none pr-12"
+                />
+                <span className="absolute right-3 top-2.5 text-xs font-black font-mono text-slate-400 pointer-events-none">
+                  kg
+                </span>
+              </div>
             </div>
           </div>
 
@@ -313,6 +547,45 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
                   <option value="">-- No Default --</option>
                   {drivers.map(d => <option key={d.driverName} value={d.driverName}>{d.driverName}</option>)}
                 </select>
+              </div>
+            </div>
+
+            {/* 2 NEW FIELDS: Default Data Source & Destination */}
+            <div className="grid grid-cols-2 gap-4 pt-1">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-emerald-600" /> Default Data Source / Origin
+                </label>
+                <input 
+                  type="text"
+                  list="vehicle-sources-list"
+                  placeholder="e.g. Quarry Pit #4, Silo Yard A..."
+                  value={vehicleForm.defaultSource || ''}
+                  onChange={e => setVehicleForm({...vehicleForm, defaultSource: e.target.value})}
+                  className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                />
+                <datalist id="vehicle-sources-list">
+                  {uniqueSources.map(s => <option key={s} value={s} />)}
+                </datalist>
+                <p className="text-[10px] text-slate-400 mt-0.5">Origin point auto-populated during transaction</p>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-600 flex items-center gap-1.5">
+                  <Navigation className="w-3.5 h-3.5 text-blue-600" /> Default Destination
+                </label>
+                <input 
+                  type="text"
+                  list="vehicle-destinations-list"
+                  placeholder="e.g. Pune Plant Bay 2, Harbor Terminal 3..."
+                  value={vehicleForm.defaultDestination || ''}
+                  onChange={e => setVehicleForm({...vehicleForm, defaultDestination: e.target.value})}
+                  className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                />
+                <datalist id="vehicle-destinations-list">
+                  {uniqueDestinations.map(d => <option key={d} value={d} />)}
+                </datalist>
+                <p className="text-[10px] text-slate-400 mt-0.5">Drop-off point auto-populated during transaction</p>
               </div>
             </div>
           </div>
@@ -680,7 +953,9 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
   // Filter lists based on search
   const filteredVehicles = vehicles.filter(v => 
     v.vehicleNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    (v.rfidTag && v.rfidTag.toLowerCase().includes(searchQuery.toLowerCase()))
+    (v.rfidTag && v.rfidTag.toLowerCase().includes(searchQuery.toLowerCase())) ||
+    (v.defaultSource && v.defaultSource.toLowerCase().includes(searchQuery.toLowerCase())) ||
+    (v.defaultDestination && v.defaultDestination.toLowerCase().includes(searchQuery.toLowerCase()))
   );
   const filteredCustomers = customers.filter(c => 
     c.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -761,6 +1036,24 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
  
         {/* Action button */}
         <div className="flex items-center gap-3 w-full sm:w-auto shrink-0 justify-end">
+          {activeTab === 'vehicles' && (
+            <div className="hidden md:flex items-center gap-2 px-3 py-1.5 bg-slate-50 border-2 border-slate-950 rounded-lg text-[11px] font-mono font-bold shadow-[2px_2px_0px_#000]">
+              <Scale className="w-3.5 h-3.5 text-slate-700" />
+              <span>Scale Controller:</span>
+              {isScaleConnected ? (
+                <span className="text-emerald-700 font-black flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+                  ONLINE ({liveScaleWeight.toLocaleString()} kg)
+                </span>
+              ) : (
+                <span className="text-amber-700 font-black flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-amber-400"></span>
+                  OFFLINE (Manual Entry)
+                </span>
+              )}
+            </div>
+          )}
+
           <button 
             onClick={fetchAllData}
             className="p-2 border-2 border-slate-950 bg-white rounded-lg text-slate-900 shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none hover:bg-slate-50 transition"
@@ -812,13 +1105,14 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
                     <th className="py-3 px-5">Tare weight</th>
                     <th className="py-3 px-5">Customer Default</th>
                     <th className="py-3 px-5">Material Default</th>
+                    <th className="py-3 px-5">Default Route</th>
                     <th className="py-3 px-5">Status</th>
                     <th className="py-3 px-5 text-right">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y-2 divide-slate-100 font-bold text-slate-900">
                   {filteredVehicles.length === 0 ? (
-                    <tr><td colSpan={8} className="py-8 text-center text-slate-400 italic font-bold">No vehicle records found</td></tr>
+                    <tr><td colSpan={9} className="py-8 text-center text-slate-400 italic font-bold">No vehicle records found</td></tr>
                   ) : (
                     filteredVehicles.map((v) => (
                       <tr key={v.id} className="hover:bg-slate-50">
@@ -837,6 +1131,20 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
                         </td>
                         <td className="py-3.5 px-5 text-slate-600 max-w-[150px] truncate">
                           {materials.find(m => m.id === v.defaultMaterialId)?.materialName || <span className="text-slate-300 italic">None</span>}
+                        </td>
+                        <td className="py-3.5 px-5 text-slate-600 max-w-[180px]">
+                          {v.defaultSource || v.defaultDestination ? (
+                            <div className="flex flex-col text-[11px] leading-tight">
+                              <span className="font-semibold text-slate-800 flex items-center gap-1 truncate">
+                                <span className="text-[9px] font-black text-slate-400 font-mono">FROM:</span> {v.defaultSource || '-'}
+                              </span>
+                              <span className="text-slate-600 flex items-center gap-1 mt-0.5 truncate">
+                                <span className="text-[9px] font-black text-slate-400 font-mono">TO:</span> {v.defaultDestination || '-'}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-slate-300 italic">None</span>
+                          )}
                         </td>
                         <td className="py-3.5 px-5">
                           <span className={`inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full border-2 border-slate-950 ${v.status === 'Active' ? 'bg-emerald-100 text-emerald-950' : 'bg-slate-100 text-slate-500'}`}>
