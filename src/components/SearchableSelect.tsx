@@ -1,19 +1,19 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { ChevronDown, Check, Plus } from 'lucide-react';
 
-interface Option {
+export interface Option {
   value: string;
   label: string;
   sublabel?: string;
 }
 
-interface SearchableSelectProps {
+export interface SearchableSelectProps {
   id?: string;
   options: Option[];
   value: string;
   onChange: (val: string) => void;
   placeholder?: string;
-  isCreatable?: boolean; // If true, allows typing new custom values (combo box)
+  isCreatable?: boolean;
   dataType?: 'text' | 'number';
 }
 
@@ -28,81 +28,126 @@ export default function SearchableSelect({
 }: SearchableSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const [isUserTyping, setIsUserTyping] = useState(false);
+  const [isTyping, setIsTyping] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Synchronize search text with selected value
+  // Synchronize search text with selected value when value/options change from outside
   useEffect(() => {
-    const selected = options.find(o => o.value === value || o.label === value);
-    if (selected) {
-      setSearch(selected.label);
-    } else if (isCreatable) {
-      setSearch(value || '');
-    } else {
+    if (!value) {
       setSearch('');
+    } else {
+      const selected = options.find(o => (o.value && o.value === value) || (o.label && o.label === value));
+      if (selected && selected.value !== '') {
+        setSearch(selected.label);
+      } else if (isCreatable) {
+        setSearch(value);
+      } else {
+        setSearch('');
+      }
     }
-    setIsUserTyping(false);
+    setIsTyping(false);
   }, [value, options, isCreatable]);
 
-  // Click outside listener
+  // Click outside listener: close dropdown and commit if typing in creatable mode
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setIsOpen(false);
-        setIsUserTyping(false);
-        // Reset search to match selected value
-        const selected = options.find(o => o.value === value || o.label === value);
-        if (selected) {
-          setSearch(selected.label);
-        } else if (isCreatable) {
-          setSearch(value || '');
-        } else {
-          setSearch('');
+        if (isTyping) {
+          setIsTyping(false);
+          const trimmed = search.trim();
+          if (isCreatable) {
+            if (trimmed) {
+              const matched = options.find(
+                o => (o.label && o.label.toLowerCase() === trimmed.toLowerCase()) ||
+                     (o.value && o.value.toLowerCase() === trimmed.toLowerCase())
+              );
+              if (matched) {
+                onChange(matched.value);
+                if (matched.value === '') {
+                  setSearch('');
+                } else {
+                  setSearch(matched.label);
+                }
+              } else {
+                onChange(trimmed);
+                setSearch(trimmed);
+              }
+            } else {
+              onChange('');
+              setSearch('');
+            }
+          } else {
+            // Not creatable: revert to currently selected option label or blank
+            const selected = options.find(o => (o.value && o.value === value) || (o.label && o.label === value));
+            setSearch(selected && selected.value !== '' ? selected.label : '');
+          }
         }
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [value, options, isCreatable]);
+  }, [value, options, isCreatable, isTyping, search, onChange]);
 
-  // Determine which options to show:
-  // If user hasn't actively typed (e.g. just focused/opened dropdown or text matches selected), show ALL options
-  const selectedOption = options.find(o => o.value === value || o.label === value);
-  const isExactSelectedMatch = selectedOption && search.trim().toLowerCase() === selectedOption.label.trim().toLowerCase();
+  // Filtering logic:
+  // When isTyping is true and user entered text, filter by search query
+  // When dropdown is simply opened without typing, display all options
+  const query = search.trim().toLowerCase();
+  const shouldFilter = isTyping && query.length > 0;
 
-  const filteredOptions = (!isUserTyping || isExactSelectedMatch || !search.trim())
-    ? options
-    : options.filter(o =>
-        o.label.toLowerCase().includes(search.toLowerCase()) ||
-        (o.sublabel && o.sublabel.toLowerCase().includes(search.toLowerCase()))
-      );
+  const filteredOptions = shouldFilter
+    ? options.filter(o => {
+        // If this is the none/empty option, only include if user explicitly typed "none"
+        if (!o.value && o.label.includes('--')) {
+          return o.label.toLowerCase().includes(query);
+        }
+        const labelMatch = o.label.toLowerCase().includes(query);
+        const sublabelMatch = o.sublabel ? o.sublabel.toLowerCase().includes(query) : false;
+        const valueMatch = o.value ? o.value.toLowerCase().includes(query) : false;
+        return labelMatch || sublabelMatch || valueMatch;
+      })
+    : options;
+
+  // Check if search query exactly matches an existing option
+  const hasExactMatch = query.length > 0 && filteredOptions.some(
+    o => o.label.toLowerCase() === query || (o.value && o.value.toLowerCase() === query)
+  );
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     let val = e.target.value;
     if (dataType === 'number') {
-      val = val.replace(/[^0-9.]/g, ''); // Allow only numbers and decimal
+      val = val.replace(/[^0-9.]/g, '');
     }
     setSearch(val);
-    setIsUserTyping(true);
+    setIsTyping(true);
     setIsOpen(true);
     setHighlightedIndex(0);
-    if (isCreatable) {
-      onChange(val);
-    }
   };
 
   const handleSelectOption = (opt: Option) => {
     onChange(opt.value);
-    setSearch(opt.label);
-    setIsUserTyping(false);
+    if (!opt.value) {
+      setSearch('');
+    } else {
+      setSearch(opt.label);
+    }
+    setIsTyping(false);
+    setIsOpen(false);
+  };
+
+  const handleCustomCommit = (customVal: string) => {
+    const trimmed = customVal.trim();
+    onChange(trimmed);
+    setSearch(trimmed);
+    setIsTyping(false);
     setIsOpen(false);
   };
 
   const handleInputFocus = (e: React.FocusEvent<HTMLInputElement>) => {
     setIsOpen(true);
-    // Auto-select text so typing immediately replaces it or backspace clears it
+    setIsTyping(false);
     e.target.select();
   };
 
@@ -111,8 +156,10 @@ export default function SearchableSelect({
     e.stopPropagation();
     if (isOpen) {
       setIsOpen(false);
+      setIsTyping(false);
     } else {
       setIsOpen(true);
+      setIsTyping(false);
       inputRef.current?.focus();
       inputRef.current?.select();
     }
@@ -123,6 +170,7 @@ export default function SearchableSelect({
       e.preventDefault();
       if (!isOpen) {
         setIsOpen(true);
+        setIsTyping(false);
       } else {
         setHighlightedIndex(prev => Math.min(prev + 1, filteredOptions.length - 1));
       }
@@ -130,17 +178,20 @@ export default function SearchableSelect({
       e.preventDefault();
       setHighlightedIndex(prev => Math.max(prev - 1, 0));
     } else if (e.key === 'Enter') {
-      if (isOpen && filteredOptions[highlightedIndex]) {
+      if (isOpen) {
         e.preventDefault();
-        handleSelectOption(filteredOptions[highlightedIndex]);
-      } else if (isOpen && isCreatable && search.trim()) {
-        e.preventDefault();
-        onChange(search.trim());
-        setIsUserTyping(false);
-        setIsOpen(false);
+        if (filteredOptions.length > 0 && filteredOptions[highlightedIndex]) {
+          handleSelectOption(filteredOptions[highlightedIndex]);
+        } else if (isCreatable && search.trim()) {
+          handleCustomCommit(search.trim());
+        }
       }
     } else if (e.key === 'Escape') {
       setIsOpen(false);
+      setIsTyping(false);
+      // Revert search
+      const selected = options.find(o => (o.value && o.value === value) || (o.label && o.label === value));
+      setSearch(selected && selected.value !== '' ? selected.label : (isCreatable ? value : ''));
     }
   };
 
@@ -172,11 +223,7 @@ export default function SearchableSelect({
           {filteredOptions.length === 0 ? (
             isCreatable && search.trim() ? (
               <div
-                onClick={() => {
-                  onChange(search.trim());
-                  setIsUserTyping(false);
-                  setIsOpen(false);
-                }}
+                onClick={() => handleCustomCommit(search.trim())}
                 className="p-3 text-xs text-[#F97316] hover:bg-orange-50 cursor-pointer font-bold flex items-center gap-1.5"
               >
                 <Plus className="w-4 h-4" /> USE CUSTOM: "{search.trim().toUpperCase()}"
@@ -185,34 +232,50 @@ export default function SearchableSelect({
               <div className="p-3.5 text-xs text-slate-400 italic font-bold text-center">NO MATCHES FOUND</div>
             )
           ) : (
-            filteredOptions.map((opt, idx) => {
-              const isSelected = opt.value === value || (opt.value === '' && !value);
-              const isHighlighted = idx === highlightedIndex;
-              return (
-                <div
-                  key={`${opt.value}-${idx}`}
-                  onClick={() => handleSelectOption(opt)}
-                  onMouseEnter={() => setHighlightedIndex(idx)}
-                  className={`p-2.5 px-3 text-xs font-bold cursor-pointer transition-colors flex items-center justify-between ${
-                    isSelected
-                      ? 'bg-orange-50 text-[#F97316]'
-                      : isHighlighted
-                      ? 'bg-slate-100 text-slate-950'
-                      : 'hover:bg-slate-50 text-slate-900'
-                  }`}
-                >
-                  <div className="truncate pr-2">
-                    <div className="uppercase truncate">{opt.label}</div>
-                    {opt.sublabel && <div className="text-[10px] text-slate-400 font-normal">{opt.sublabel}</div>}
+            <>
+              {filteredOptions.map((opt, idx) => {
+                const isSelected = opt.value
+                  ? (opt.value === value || opt.label === value)
+                  : !value;
+                const isHighlighted = idx === highlightedIndex;
+
+                return (
+                  <div
+                    key={`${opt.value}-${idx}`}
+                    onClick={() => handleSelectOption(opt)}
+                    onMouseEnter={() => setHighlightedIndex(idx)}
+                    className={`p-2.5 px-3 text-xs font-bold cursor-pointer transition-colors flex items-center justify-between ${
+                      isSelected
+                        ? 'bg-orange-50 text-[#F97316]'
+                        : isHighlighted
+                        ? 'bg-slate-100 text-slate-950'
+                        : 'hover:bg-slate-50 text-slate-900'
+                    }`}
+                  >
+                    <div className="truncate pr-2">
+                      <div className="uppercase truncate">{opt.label}</div>
+                      {opt.sublabel && (
+                        <div className="text-[10px] text-slate-400 font-normal">{opt.sublabel}</div>
+                      )}
+                    </div>
+                    {isSelected && <Check className="w-4 h-4 text-[#F97316] shrink-0" />}
                   </div>
-                  {isSelected && <Check className="w-4 h-4 text-[#F97316] shrink-0" />}
+                );
+              })}
+
+              {/* If creatable, user typed something, and it doesn't match any option exactly, allow creating custom */}
+              {isCreatable && search.trim() && !hasExactMatch && (
+                <div
+                  onClick={() => handleCustomCommit(search.trim())}
+                  className="p-2.5 px-3 text-xs text-[#F97316] hover:bg-orange-50 cursor-pointer font-bold flex items-center gap-1.5 border-t border-slate-100"
+                >
+                  <Plus className="w-3.5 h-3.5" /> USE CUSTOM: "{search.trim().toUpperCase()}"
                 </div>
-              );
-            })
+              )}
+            </>
           )}
         </div>
       )}
     </div>
   );
 }
-

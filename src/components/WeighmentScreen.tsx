@@ -123,8 +123,14 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
       }
 
       // Extract unique previous entries to prevent retyping
-      const uniqueSources = Array.from(new Set(allTxs.map(tx => tx.source).filter(Boolean))) as string[];
-      const uniqueDestinations = Array.from(new Set(allTxs.map(tx => tx.destination).filter(Boolean))) as string[];
+      const uniqueSources = Array.from(new Set([
+        'Quarry Pit #4', 'Mine Shaft North', 'Silo Yard A', 'Central Depot', 'Dock Berth 2',
+        ...allTxs.map(tx => tx.source).filter(Boolean)
+      ])) as string[];
+      const uniqueDestinations = Array.from(new Set([
+        'Pune Plant Bay 2', 'Blast Furnace #1', 'Harbor Terminal 3', 'Warehouse East', 'Export Railhead',
+        ...allTxs.map(tx => tx.destination).filter(Boolean)
+      ])) as string[];
       setHistoricalSources(uniqueSources);
       setHistoricalDestinations(uniqueDestinations);
 
@@ -640,7 +646,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                 <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Active Driver</label>
                 <div className="mt-1">
                   <SearchableSelect
-                    options={drivers.map(d => ({ value: d.id || d.driverName, label: d.driverName, sublabel: d.transporterName }))}
+                    options={drivers.map(d => ({ value: d.id || d.driverName, label: d.driverName, sublabel: d.transporterName ? `${d.transporterName}${d.licenseNumber ? ` • ${d.licenseNumber}` : ''}` : (d.licenseNumber || '') }))}
                     value={selectedDriverId}
                     onChange={setSelectedDriverId}
                     placeholder="SEARCH DRIVER REGISTRY..."

@@ -572,7 +572,7 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
                 <SearchableSelect
                   options={[
                     { value: '', label: '-- NONE (NO DEFAULT) --' },
-                    ...drivers.map(d => ({ value: d.id || d.driverName, label: d.driverName, sublabel: d.transporterName || d.licenseNumber }))
+                    ...drivers.map(d => ({ value: d.id || d.driverName, label: d.driverName, sublabel: d.transporterName ? `${d.transporterName}${d.licenseNumber ? ` • ${d.licenseNumber}` : ''}` : (d.licenseNumber || '') }))
                   ]}
                   value={vehicleForm.defaultDriverId || ''}
                   onChange={val => setVehicleForm({...vehicleForm, defaultDriverId: val})}
