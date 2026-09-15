@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Search, ChevronDown, Check, Plus } from 'lucide-react';
+import { Search, ChevronDown, Check, Plus, X } from 'lucide-react';
 
 interface Option {
   value: string;
@@ -15,6 +15,7 @@ interface SearchableSelectProps {
   placeholder?: string;
   isCreatable?: boolean; // If true, allows typing new custom values (combo box)
   dataType?: 'text' | 'number';
+  clearable?: boolean;
 }
 
 export default function SearchableSelect({
@@ -24,7 +25,8 @@ export default function SearchableSelect({
   onChange,
   placeholder = 'Select option...',
   isCreatable = false,
-  dataType = 'text'
+  dataType = 'text',
+  clearable = true
 }: SearchableSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -33,9 +35,10 @@ export default function SearchableSelect({
   // Synchronize search text with selected value
   useEffect(() => {
     if (isCreatable) {
-      setSearch(value || '');
+      const selected = options.find(o => o.value === value || o.label === value);
+      setSearch(selected ? selected.label : (value || ''));
     } else {
-      const selected = options.find(o => o.value === value);
+      const selected = options.find(o => o.value === value || o.label === value);
       setSearch(selected ? selected.label : '');
     }
   }, [value, options, isCreatable]);
@@ -47,7 +50,7 @@ export default function SearchableSelect({
         setIsOpen(false);
         // Reset search to match selected value
         if (!isCreatable) {
-          const selected = options.find(o => o.value === value);
+          const selected = options.find(o => o.value === value || o.label === value);
           setSearch(selected ? selected.label : '');
         }
       }
@@ -79,6 +82,12 @@ export default function SearchableSelect({
     setIsOpen(false);
   };
 
+  const handleClear = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onChange('');
+    setSearch('');
+  };
+
   return (
     <div ref={containerRef} id={id} className="relative w-full font-sans">
       <div className="relative">
@@ -88,15 +97,27 @@ export default function SearchableSelect({
           value={search}
           onChange={handleInputChange}
           onFocus={() => setIsOpen(true)}
-          className="w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold uppercase focus:ring-2 focus:ring-[#F97316] outline-none pr-10"
+          className="w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold uppercase focus:ring-2 focus:ring-[#F97316] outline-none pr-14"
         />
-        <button
-          type="button"
-          onClick={() => setIsOpen(!isOpen)}
-          className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-950 focus:outline-none"
-        >
-          <ChevronDown className="w-4 h-4" />
-        </button>
+        <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+          {clearable && Boolean(value || search) && (
+            <button
+              type="button"
+              onClick={handleClear}
+              className="p-1 text-slate-400 hover:text-rose-600 focus:outline-none rounded transition-colors"
+              title="Clear selection"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setIsOpen(!isOpen)}
+            className="p-1 text-slate-500 hover:text-slate-950 focus:outline-none"
+          >
+            <ChevronDown className="w-4 h-4" />
+          </button>
+        </div>
       </div>
 
       {isOpen && (
