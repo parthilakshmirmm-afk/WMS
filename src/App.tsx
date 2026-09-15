@@ -16,7 +16,13 @@ import TicketPrint from './components/TicketPrint';
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [userPrivileges, setUserPrivileges] = useState<string[]>([]);
-  const [activeView, setActiveView] = useState('dashboard');
+  const [activeView, setActiveView] = useState<string>(() => {
+    try {
+      return localStorage.getItem('wb_active_view') || 'dashboard';
+    } catch {
+      return 'dashboard';
+    }
+  });
   
   // Dashboard & global assets state
   const [transactions, setTransactions] = useState<WeighmentTransaction[]>([]);
@@ -68,6 +74,11 @@ export default function App() {
   // Re-sync whenever navigation triggers
   const handleNavigate = (view: string) => {
     setActiveView(view);
+    try {
+      localStorage.setItem('wb_active_view', view);
+    } catch {
+      // ignore
+    }
     syncGlobalState();
   };
 
@@ -86,12 +97,24 @@ export default function App() {
     } catch (err) {
       setUserPrivileges([]);
     }
-    setActiveView('dashboard');
+    
+    // Preserve previously selected view or default to dashboard
+    try {
+      const saved = localStorage.getItem('wb_active_view');
+      if (saved) {
+        setActiveView(saved);
+      } else {
+        setActiveView('dashboard');
+      }
+    } catch {
+      setActiveView('dashboard');
+    }
     syncGlobalState();
   };
 
   const handleLogout = () => {
     localStorage.removeItem('wb_session');
+    localStorage.removeItem('wb_active_view');
     setUser(null);
     setUserPrivileges([]);
     setActiveView('dashboard');

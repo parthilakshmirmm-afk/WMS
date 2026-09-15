@@ -72,6 +72,32 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
   const [isStable, setIsStable] = useState(true);
   const [isPhysicalScaleConnected, setIsPhysicalScaleConnected] = useState(false);
   const [selectedScaleProtocol, setSelectedScaleProtocol] = useState<'TCP/IP' | 'Serial'>('TCP/IP');
+  const [motionTimer, setMotionTimer] = useState<NodeJS.Timeout | null>(null);
+
+  // Helper to simulate weight movement / motion when vehicle boards scale
+  const triggerMotionPeriod = (durationMs = 2800) => {
+    setIsStable(false);
+    api.setMockStability(false).catch(() => {});
+    if (motionTimer) clearTimeout(motionTimer);
+    const timer = setTimeout(() => {
+      setIsStable(true);
+      api.setMockStability(true).catch(() => {});
+    }, durationMs);
+    setMotionTimer(timer);
+  };
+
+  // Manual override for testing or clearing
+  const setScaleStability = (stable: boolean) => {
+    if (motionTimer) clearTimeout(motionTimer);
+    setIsStable(stable);
+    api.setMockStability(stable).catch(() => {});
+  };
+
+  useEffect(() => {
+    return () => {
+      if (motionTimer) clearTimeout(motionTimer);
+    };
+  }, [motionTimer]);
 
   // Automated Scale Weight Simulation based on active vehicle & weighment mode
   useEffect(() => {
@@ -80,6 +106,11 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
       const matchedVehicle = vehicles.find(v => v.vehicleNumber === vehicleNumber);
       const baseTare = matchedVehicle ? matchedVehicle.tareWeight : 8500;
       mockWeight = activePendingTx ? baseTare : baseTare + 16000;
+      // When a vehicle is identified, simulate movement on the platform for 2.8s
+      triggerMotionPeriod(2800);
+    } else {
+      mockWeight = 0;
+      setScaleStability(true);
     }
     
     setTargetWeight(mockWeight);
@@ -155,16 +186,22 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
     
     const fetchWeight = async () => {
       try {
-        const res = await api.getLiveWeight(targetWeight, selectedScaleProtocol);
-        setLiveWeight(res.weight);
+        const res = await api.getLiveWeight(targetWeight, selectedScaleProtocol, isStable);
         
         const socketConnected = !!res.isSocketActive;
         setIsPhysicalScaleConnected(socketConnected);
         
         if (socketConnected && res.isStable !== undefined) {
           setIsStable(res.isStable);
+          setLiveWeight(res.weight);
         } else {
-          setIsStable(Math.random() > 0.1); // 90% stability simulation for fallback
+          // Simulation mode: if in motion, simulate weight fluctuating on the deck
+          if (!isStable && targetWeight > 0) {
+            const jitter = Math.floor((Math.random() - 0.5) * 50);
+            setLiveWeight(Math.max(0, targetWeight + jitter));
+          } else {
+            setLiveWeight(res.weight);
+          }
         }
       } catch (err) {
         // controller disconnected
@@ -173,7 +210,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
 
     timer = setInterval(fetchWeight, 1000);
     return () => clearInterval(timer);
-  }, [targetWeight, selectedScaleProtocol]);
+  }, [targetWeight, selectedScaleProtocol, isStable]);
 
   const hasWritePrivilege = () => {
     return userPrivileges.includes('create_transaction');
@@ -302,6 +339,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
     setLiveExitSnapshot(undefined);
     setValidationError('');
     setLookupError('');
+    setScaleStability(true);
   };
 
   const getUdfValue = (id: string): string => {
@@ -337,6 +375,13 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
 
     if (!hasWritePrivilege()) {
       setValidationError('Access Denied: Your active role does not have weighing privileges.');
+      return;
+    }
+
+    // Motion protection - block saving when weight is moving
+    if (!isStable) {
+      setValidationError('CANNOT SAVE TRANSACTION: Scale reading is currently in motion [Status: M]. Weighbridge safety regulations require the scale to reach a stable state [Status: S] before saving.');
+      setSuccessMessage('');
       return;
     }
 
@@ -401,7 +446,9 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
         udf4,
         udf5,
         udf6,
-        udf7
+        udf7,
+        isStable: true,
+        weightStatus: 'S'
       };
 
       const result = await api.saveTransaction(payload);
@@ -447,13 +494,13 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
               </span>
             </div>
             
-            <div className="flex flex-wrap items-center gap-2.5 mt-2.5 z-10 relative">
-              <span className="text-[10px] font-black text-slate-400 uppercase font-mono">Active Scale Channel:</span>
+            <div className="flex flex-wrap items-center gap-2 mt-2 z-10 relative">
+              <span className="text-[10px] font-black text-slate-400 uppercase font-mono">Channel:</span>
               <div className="inline-flex bg-slate-900 border border-slate-800 p-0.5 rounded-lg">
                 <button
                   type="button"
                   onClick={() => setSelectedScaleProtocol('TCP/IP')}
-                  className={`px-2.5 py-1 text-[9px] font-black uppercase font-mono rounded-md transition-all ${
+                  className={`px-2 py-1 text-[9px] font-black uppercase font-mono rounded-md transition-all ${
                     selectedScaleProtocol === 'TCP/IP'
                       ? 'bg-[#F97316] text-white shadow-sm'
                       : 'text-slate-400 hover:text-slate-200'
@@ -464,7 +511,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                 <button
                   type="button"
                   onClick={() => setSelectedScaleProtocol('Serial')}
-                  className={`px-2.5 py-1 text-[9px] font-black uppercase font-mono rounded-md transition-all ${
+                  className={`px-2 py-1 text-[9px] font-black uppercase font-mono rounded-md transition-all ${
                     selectedScaleProtocol === 'Serial'
                       ? 'bg-[#F97316] text-white shadow-sm'
                       : 'text-slate-400 hover:text-slate-200'
@@ -473,6 +520,51 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                   Serial COM
                 </button>
               </div>
+
+              {/* Quick Motion / Stability testing buttons */}
+              <div className="inline-flex bg-slate-900 border border-slate-800 p-0.5 rounded-lg ml-1">
+                <button
+                  type="button"
+                  onClick={() => setScaleStability(true)}
+                  className={`px-2 py-1 text-[9px] font-black uppercase font-mono rounded-md transition-all flex items-center gap-1 ${
+                    isStable
+                      ? 'bg-emerald-500 text-slate-950 shadow-sm font-black'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                  title="Lock reading as Stable [S]"
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${isStable ? 'bg-black' : 'bg-slate-500'}`}></span>
+                  Stable [S]
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScaleStability(false)}
+                  className={`px-2 py-1 text-[9px] font-black uppercase font-mono rounded-md transition-all flex items-center gap-1 ${
+                    !isStable
+                      ? 'bg-amber-400 text-slate-950 shadow-sm font-black animate-pulse'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                  title="Simulate weight movement / motion [M]"
+                >
+                  <span className={`w-1.5 h-1.5 rounded-full ${!isStable ? 'bg-black' : 'bg-slate-500'}`}></span>
+                  Motion [M]
+                </button>
+              </div>
+            </div>
+
+            {/* Live Status and Mode Indicator */}
+            <div className="pt-1">
+              {isStable ? (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-950 border border-emerald-500/60 text-emerald-400 font-mono text-[10px] font-black tracking-wider">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
+                  STATUS: [S] STABLE WEIGHT LOCKED
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-950 border border-amber-500 text-amber-300 font-mono text-[10px] font-black tracking-wider animate-pulse">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                  STATUS: [M] WEIGHT IN MOTION — CANNOT SAVE
+                </span>
+              )}
             </div>
 
             {activePendingTx && (
@@ -483,19 +575,68 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
           </div>
 
           {/* Core Weigh Indicator */}
-          <div className="flex items-baseline gap-3 z-10 select-none bg-black/60 px-6 py-4 rounded-xl border-2 border-slate-950 shadow-inner w-full md:w-auto justify-end">
-            <span className="text-6xl md:text-7xl font-black font-mono tracking-wider text-emerald-400 animate-pulse text-right min-w-[150px]">
-              {liveWeight.toLocaleString()}
-            </span>
-            <span className="text-2xl font-black font-mono text-emerald-500">kg</span>
-            
-            <div className="flex flex-col gap-1.5 ml-4 border-l-2 border-slate-900 pl-4">
-              <span className={`w-4 h-4 rounded border border-slate-950 flex items-center justify-center text-[9px] font-black ${isStable ? 'bg-emerald-500 text-black' : 'bg-slate-800 text-slate-500'}`} title="Stable">
-                S
+          <div className="flex flex-col items-end gap-1.5 z-10 select-none bg-black/70 px-6 py-4 rounded-xl border-2 border-slate-950 shadow-inner w-full md:w-auto">
+            <div className="flex items-baseline gap-3">
+              <span className={`text-6xl md:text-7xl font-black font-mono tracking-wider text-right min-w-[150px] transition-colors ${
+                isStable ? 'text-emerald-400' : 'text-amber-400 animate-pulse'
+              }`}>
+                {liveWeight.toLocaleString()}
               </span>
-              <span className={`w-4 h-4 rounded border border-slate-950 flex items-center justify-center text-[9px] font-black ${liveWeight === 0 ? 'bg-blue-500 text-black' : 'bg-slate-800 text-slate-500'}`} title="Zero">
-                Z
-              </span>
+              <span className={`text-2xl font-black font-mono ${isStable ? 'text-emerald-500' : 'text-amber-500'}`}>kg</span>
+              
+              {/* Annunciator LED Panel: S (Stable), M (Motion), Z (Zero) */}
+              <div className="flex flex-col gap-1.5 ml-4 border-l-2 border-slate-900 pl-4">
+                {/* S: Stable */}
+                <button
+                  type="button"
+                  onClick={() => setScaleStability(true)}
+                  className={`w-5 h-5 rounded border border-slate-950 flex items-center justify-center text-[10px] font-black transition-all ${
+                    isStable 
+                      ? 'bg-emerald-400 text-slate-950 shadow-[0_0_10px_rgba(52,211,153,0.9)] ring-1 ring-emerald-300' 
+                      : 'bg-slate-900 text-slate-600 hover:text-slate-400'
+                  }`} 
+                  title={isStable ? "Scale is Stable [S]" : "Click to lock Stable [S]"}
+                >
+                  S
+                </button>
+                {/* M: Motion */}
+                <button
+                  type="button"
+                  onClick={() => setScaleStability(false)}
+                  className={`w-5 h-5 rounded border border-slate-950 flex items-center justify-center text-[10px] font-black transition-all ${
+                    !isStable 
+                      ? 'bg-amber-400 text-slate-950 font-black animate-pulse shadow-[0_0_10px_rgba(251,191,36,0.9)] ring-1 ring-amber-300' 
+                      : 'bg-slate-900 text-slate-600 hover:text-slate-400'
+                  }`} 
+                  title={!isStable ? "Weight in Motion [M]" : "Click to simulate Motion [M]"}
+                >
+                  M
+                </button>
+                {/* Z: Zero */}
+                <span 
+                  className={`w-5 h-5 rounded border border-slate-950 flex items-center justify-center text-[10px] font-black ${
+                    liveWeight === 0 
+                      ? 'bg-blue-400 text-slate-950 shadow-[0_0_8px_rgba(96,165,250,0.9)]' 
+                      : 'bg-slate-900 text-slate-600'
+                  }`} 
+                  title="Center of Zero [Z]"
+                >
+                  Z
+                </span>
+              </div>
+            </div>
+
+            {/* Micro status ticker under digits */}
+            <div className="text-[9px] font-mono font-black uppercase tracking-wider flex items-center gap-1.5">
+              {isStable ? (
+                <span className="text-emerald-400 flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> STABLE WEIGHT LOCKED [S]
+                </span>
+              ) : (
+                <span className="text-amber-400 flex items-center gap-1 animate-pulse">
+                  <AlertTriangle className="w-3 h-3 text-amber-400" /> SCALE IN MOTION [M] — CANNOT SAVE
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -735,26 +876,64 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
             </div>
           )}
 
+          {/* Motion Alert Banner when weight is in movement */}
+          {!isStable && (
+            <div className="bg-amber-50 border-2 border-amber-500 rounded-xl p-3.5 text-amber-950 text-xs font-bold flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-[2px_2px_0px_#000]">
+              <div className="flex items-center gap-2.5">
+                <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 animate-bounce" />
+                <div>
+                  <p className="font-black text-amber-950 uppercase tracking-wide">
+                    SCALE READING IN MOTION [STATUS: M] — SAVE BLOCKED
+                  </p>
+                  <p className="text-[11px] text-amber-900 font-medium">
+                    The weighbridge platform is undergoing weight movement. Transaction details cannot be saved until the weight stabilizes and status indicator shows <strong>[Status: S]</strong>.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setScaleStability(true)}
+                className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-black uppercase font-mono shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none shrink-0"
+              >
+                Stabilize Scale [S]
+              </button>
+            </div>
+          )}
+
           {/* Save Action bar */}
-          <div className="pt-4 border-t-2 border-slate-950 flex items-center justify-between">
-            <span className="text-[9px] font-mono font-bold text-slate-500 uppercase">
-              STABLE_READ_OK // SECURE DIGITAL CERTIFICATE
-            </span>
-            <div className="flex items-center gap-3">
+          <div className="pt-4 border-t-2 border-slate-950 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className={`w-2.5 h-2.5 rounded-full ${isStable ? 'bg-emerald-500 ring-2 ring-emerald-300' : 'bg-amber-500 animate-ping'}`}></span>
+              <span className="text-[10px] font-mono font-black uppercase tracking-wider text-slate-600">
+                {isStable ? 'SCALE STATUS: [S] STABLE READING LOCKED' : 'SCALE STATUS: [M] WEIGHT IN MOTION'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
               <button 
                 onClick={handleClearForm}
-                className="px-4 py-2 bg-white text-slate-900 border-2 border-slate-950 font-bold rounded-lg hover:bg-slate-50 shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none text-xs"
+                className="px-4 py-2.5 bg-white text-slate-900 border-2 border-slate-950 font-bold rounded-lg hover:bg-slate-50 shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none text-xs font-mono uppercase"
               >
                 Clear Form
               </button>
               <button
                 onClick={handleSaveTransaction}
                 disabled={loading}
-                className="bento-btn-primary px-6 py-2.5 text-xs flex items-center gap-2"
+                title={!isStable ? "Weight is in motion [Status: M]. Must wait for stable reading [Status: S]." : "Save transaction"}
+                className={`px-6 py-2.5 text-xs font-black uppercase tracking-wider font-mono rounded-lg border-2 border-slate-950 shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none flex items-center gap-2 transition-all ${
+                  !isStable 
+                    ? 'bg-amber-400 hover:bg-amber-500 text-amber-950 border-amber-950 cursor-pointer' 
+                    : 'bento-btn-primary'
+                }`}
               >
                 {loading ? (
                   <>
                     <RefreshCw className="w-4 h-4 animate-spin" /> Saving...
+                  </>
+                ) : !isStable ? (
+                  <>
+                    <AlertTriangle className="w-4 h-4 text-amber-950 animate-pulse" />
+                    Weight In Motion [M] — Wait for [S]
                   </>
                 ) : (
                   <>

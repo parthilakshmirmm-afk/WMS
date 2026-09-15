@@ -79,15 +79,17 @@ export const api = {
   saveControllerSettings: (body: any) => request<any>('/api/controller-settings', { method: 'POST', body: JSON.stringify(body) }),
   testControllerConnection: (body: any) => request<any>('/api/controller-settings/test', { method: 'POST', body: JSON.stringify(body) }),
   
-  getLiveWeight: (targetWeight?: number, scaleProtocol?: string) => {
+  getLiveWeight: (targetWeight?: number, scaleProtocol?: string, isStable?: boolean) => {
     const params = new URLSearchParams();
     if (targetWeight !== undefined) params.append('targetWeight', String(targetWeight));
     if (scaleProtocol) params.append('scaleProtocol', scaleProtocol);
+    if (isStable !== undefined) params.append('isStable', String(isStable));
     const queryString = params.toString();
     const url = queryString ? `/api/controller/weight?${queryString}` : '/api/controller/weight';
-    return request<{ weight: number; rawData?: string; isSocketActive?: boolean; isStable?: boolean }>(url);
+    return request<{ weight: number; rawData?: string; isSocketActive?: boolean; isStable?: boolean; statusChar?: string }>(url);
   },
   setMockWeight: (weight: number) => request<any>('/api/controller/set-mock-weight', { method: 'POST', body: JSON.stringify({ weight }) }),
+  setMockStability: (isStable: boolean) => request<any>('/api/controller/set-mock-stability', { method: 'POST', body: JSON.stringify({ isStable }) }),
 
   // Transactions
   getTransactions: () => request<any[]>('/api/transactions'),

@@ -482,8 +482,17 @@ app.post('/api/transactions', async (req: Request, res: Response) => {
     id, // Passed in for second weight standard transactions
     vehicleNumber, rfidTag, customerName, materialName, transporterName, 
     driverName, processType, capturedWeight, remarks, entryImagePath, exitImagePath,
-    source, destination, udf1, udf2, udf3, udf4, udf5, udf6, udf7
+    source, destination, udf1, udf2, udf3, udf4, udf5, udf6, udf7,
+    isStable, weightStatus
   } = req.body;
+
+  // Weight movement / motion protection
+  if (isStable === false || weightStatus === 'M') {
+    res.status(400).json({ 
+      error: 'Cannot save transaction: Weight reading is in motion [M]. Scale must reach a stable state [S] before generating a transaction ticket.' 
+    });
+    return;
+  }
 
   if (!vehicleNumber || !processType || capturedWeight === undefined || capturedWeight <= 0) {
     res.status(400).json({ error: 'Vehicle number, process type, and a positive weighing value are required.' });
@@ -915,6 +924,7 @@ let activeControllerSocket: net.Socket | null = null;
 let reconnectTimeout: NodeJS.Timeout | null = null;
 let isSocketActive = false;
 let isBackgroundWeightStable = true;
+let mockIsStable = true;
 
 export function startControllerTCPBackgroundClient() {
   // Clear any existing connection socket or reconnect timeout
@@ -1001,6 +1011,11 @@ export function startControllerTCPBackgroundClient() {
 app.get('/api/controller/weight', (req: Request, res: Response) => {
   const queryTarget = req.query.targetWeight;
   const scaleProtocol = req.query.scaleProtocol || 'TCP/IP';
+  const queryStable = req.query.isStable;
+
+  if (queryStable !== undefined) {
+    mockIsStable = queryStable === 'true' || queryStable === '1';
+  }
   
   // Only synchronize target weight with the server state if we do NOT have an active physical scale connection
   if (!isSocketActive && queryTarget !== undefined) {
@@ -1012,16 +1027,26 @@ app.get('/api/controller/weight', (req: Request, res: Response) => {
   }
 
   const isSerial = scaleProtocol === 'Serial';
+  const effectiveIsStable = isSocketActive ? isBackgroundWeightStable : mockIsStable;
 
   res.json({ 
     weight: currentMockScaleWeight, 
     rawData: isSerial 
-      ? `ST,GS,+${String(currentMockScaleWeight).padStart(6, '0')}kg\r\n`
-      : lastRawDataPacket,
+      ? `${effectiveIsStable ? 'ST' : 'US'},GS,+${String(currentMockScaleWeight).padStart(6, '0')}kg\r\n`
+      : `${lastRawDataPacket} ${effectiveIsStable ? 'S' : 'M'}`,
     isSocketActive: isSerial ? true : isSocketActive,
-    isStable: isSocketActive ? isBackgroundWeightStable : true,
+    isStable: effectiveIsStable,
+    statusChar: effectiveIsStable ? 'S' : 'M',
     protocol: scaleProtocol
   });
+});
+
+app.post('/api/controller/set-mock-stability', (req: Request, res: Response) => {
+  const { isStable } = req.body;
+  if (isStable !== undefined) {
+    mockIsStable = Boolean(isStable);
+  }
+  res.json({ success: true, isStable: mockIsStable, statusChar: mockIsStable ? 'S' : 'M' });
 });
 
 app.post('/api/controller/set-mock-weight', (req: Request, res: Response) => {
