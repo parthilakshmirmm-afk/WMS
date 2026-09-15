@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Database, Plus, Edit2, Trash2, Search, Filter, RefreshCw, X, Check, ShieldAlert,
   Truck, Building2, Package, TruckIcon, UserSquare2, Eye, Tag,
-  Scale, Radio, MapPin, Navigation, Download, AlertTriangle, CheckCircle2
+  Scale, Radio, MapPin, Navigation, Download, AlertTriangle, CheckCircle2, Sliders
 } from 'lucide-react';
 import { api } from '../utils/api';
 import { Vehicle, Customer, Material, Transporter, Driver, WeighingControllerSettings } from '../types';
@@ -499,110 +499,127 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
             </div>
           </div>
 
-          <div className="border-t border-slate-100 pt-4 space-y-3">
-            <h4 className="text-xs font-bold text-slate-400 uppercase tracking-widest">Weighment Defaults</h4>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase">Default Customer / Company</label>
-                <div className="mt-1">
-                  <SearchableSelect
-                    options={[
-                      { value: '', label: '-- None (No Default) --' },
-                      ...customers.map(c => ({ value: c.id, label: c.customerName, sublabel: c.customerCode }))
-                    ]}
-                    value={vehicleForm.defaultCustomerId || ''}
-                    onChange={val => setVehicleForm({...vehicleForm, defaultCustomerId: val})}
-                    placeholder="Search Customer..."
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase">Default Material Cargo</label>
-                <div className="mt-1">
-                  <SearchableSelect
-                    options={[
-                      { value: '', label: '-- None (No Default) --' },
-                      ...materials.map(m => ({ value: m.id, label: `${m.materialName} (${m.unit})`, sublabel: m.materialCode }))
-                    ]}
-                    value={vehicleForm.defaultMaterialId || ''}
-                    onChange={val => setVehicleForm({...vehicleForm, defaultMaterialId: val})}
-                    placeholder="Search Material Cargo..."
-                  />
-                </div>
+          <div className="border-t-2 border-slate-200 pt-4 space-y-4">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-black text-slate-900 uppercase font-mono tracking-wider flex items-center gap-1.5">
+                <Sliders className="w-3.5 h-3.5 text-[#F97316]" /> Vehicle Weighment Defaults
+              </h4>
+              <span className="text-[10px] font-mono font-bold text-slate-400 uppercase">
+                Auto-fills terminal screen
+              </span>
+            </div>
+
+            {/* Customer Designation */}
+            <div>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">
+                Customer / Company (Default)
+              </label>
+              <div className="mt-1">
+                <SearchableSelect
+                  options={[
+                    { value: '', label: '-- NONE (NO DEFAULT) --' },
+                    ...customers.map(c => ({ value: c.id, label: c.customerName, sublabel: c.customerCode }))
+                  ]}
+                  value={vehicleForm.defaultCustomerId || ''}
+                  onChange={val => setVehicleForm({...vehicleForm, defaultCustomerId: val})}
+                  placeholder="SEARCH CUSTOMER..."
+                />
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase">Default Transporter Agency</label>
-                <div className="mt-1">
-                  <SearchableSelect
-                    options={[
-                      { value: '', label: '-- None (No Default) --' },
-                      ...transporters.map(t => ({ value: t.id, label: t.transporterName, sublabel: t.transporterCode }))
-                    ]}
-                    value={vehicleForm.defaultTransporterId || ''}
-                    onChange={val => setVehicleForm({...vehicleForm, defaultTransporterId: val})}
-                    placeholder="Search Transporter..."
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-500 uppercase">Default Active Driver</label>
-                <div className="mt-1">
-                  <SearchableSelect
-                    options={[
-                      { value: '', label: '-- None (No Default) --' },
-                      ...drivers.map(d => ({ value: d.id || d.driverName, label: d.driverName, sublabel: d.transporterName || d.licenseNumber }))
-                    ]}
-                    value={vehicleForm.defaultDriverId || ''}
-                    onChange={val => setVehicleForm({...vehicleForm, defaultDriverId: val})}
-                    placeholder="Search Driver..."
-                    isCreatable={true}
-                  />
-                </div>
+            {/* Material Classification */}
+            <div>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">
+                Material Cargo Type (Default)
+              </label>
+              <div className="mt-1">
+                <SearchableSelect
+                  options={[
+                    { value: '', label: '-- NONE (NO DEFAULT) --' },
+                    ...materials.map(m => ({ value: m.id, label: `${m.materialName} (${m.unit})`, sublabel: m.materialCode }))
+                  ]}
+                  value={vehicleForm.defaultMaterialId || ''}
+                  onChange={val => setVehicleForm({...vehicleForm, defaultMaterialId: val})}
+                  placeholder="SEARCH MATERIAL CARGO..."
+                />
               </div>
             </div>
 
-            {/* 2 NEW FIELDS: Default Data Source & Destination with Search */}
-            <div className="grid grid-cols-2 gap-4 pt-1">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 flex items-center gap-1.5 uppercase">
-                  <MapPin className="w-3.5 h-3.5 text-emerald-600" /> Default Data Source / Origin
-                </label>
-                <div className="mt-1">
-                  <SearchableSelect
-                    options={[
-                      { value: '', label: '-- None (No Default) --' },
-                      ...uniqueSources.map(s => ({ value: s, label: s }))
-                    ]}
-                    value={vehicleForm.defaultSource || ''}
-                    onChange={val => setVehicleForm({...vehicleForm, defaultSource: val})}
-                    placeholder="Search or type Source..."
-                    isCreatable={true}
-                  />
-                </div>
-                <p className="text-[10px] text-slate-400 mt-0.5 font-sans">Origin point auto-populated during transaction</p>
+            {/* Transporter */}
+            <div>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">
+                Transporter Agency (Default)
+              </label>
+              <div className="mt-1">
+                <SearchableSelect
+                  options={[
+                    { value: '', label: '-- NONE (NO DEFAULT) --' },
+                    ...transporters.map(t => ({ value: t.id, label: t.transporterName, sublabel: t.transporterCode }))
+                  ]}
+                  value={vehicleForm.defaultTransporterId || ''}
+                  onChange={val => setVehicleForm({...vehicleForm, defaultTransporterId: val})}
+                  placeholder="SEARCH TRANSPORTER AGENCY..."
+                />
               </div>
+            </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 flex items-center gap-1.5 uppercase">
-                  <Navigation className="w-3.5 h-3.5 text-blue-600" /> Default Destination
-                </label>
-                <div className="mt-1">
-                  <SearchableSelect
-                    options={[
-                      { value: '', label: '-- None (No Default) --' },
-                      ...uniqueDestinations.map(d => ({ value: d, label: d }))
-                    ]}
-                    value={vehicleForm.defaultDestination || ''}
-                    onChange={val => setVehicleForm({...vehicleForm, defaultDestination: val})}
-                    placeholder="Search or type Destination..."
-                    isCreatable={true}
-                  />
-                </div>
-                <p className="text-[10px] text-slate-400 mt-0.5 font-sans">Drop-off point auto-populated during transaction</p>
+            {/* Driver Registry */}
+            <div>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">
+                Active Driver (Default)
+              </label>
+              <div className="mt-1">
+                <SearchableSelect
+                  options={[
+                    { value: '', label: '-- NONE (NO DEFAULT) --' },
+                    ...drivers.map(d => ({ value: d.id || d.driverName, label: d.driverName, sublabel: d.transporterName || d.licenseNumber }))
+                  ]}
+                  value={vehicleForm.defaultDriverId || ''}
+                  onChange={val => setVehicleForm({...vehicleForm, defaultDriverId: val})}
+                  placeholder="SEARCH DRIVER REGISTRY..."
+                  isCreatable={true}
+                />
               </div>
+            </div>
+
+            {/* Cargo Source / Origin */}
+            <div>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono flex items-center gap-1.5">
+                <MapPin className="w-3 h-3 text-emerald-600" /> Cargo Source / Origin (Default)
+              </label>
+              <div className="mt-1">
+                <SearchableSelect
+                  options={[
+                    { value: '', label: '-- NONE (NO DEFAULT) --' },
+                    ...uniqueSources.map(s => ({ value: s, label: s }))
+                  ]}
+                  value={vehicleForm.defaultSource || ''}
+                  onChange={val => setVehicleForm({...vehicleForm, defaultSource: val})}
+                  placeholder="SELECT OR TYPE CARGO SOURCE..."
+                  isCreatable={true}
+                />
+              </div>
+              <p className="text-[10px] text-slate-400 mt-0.5 font-mono">Origin site auto-populated during transaction</p>
+            </div>
+
+            {/* Destination */}
+            <div>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono flex items-center gap-1.5">
+                <Navigation className="w-3 h-3 text-blue-600" /> Destination (Default)
+              </label>
+              <div className="mt-1">
+                <SearchableSelect
+                  options={[
+                    { value: '', label: '-- NONE (NO DEFAULT) --' },
+                    ...uniqueDestinations.map(d => ({ value: d, label: d }))
+                  ]}
+                  value={vehicleForm.defaultDestination || ''}
+                  onChange={val => setVehicleForm({...vehicleForm, defaultDestination: val})}
+                  placeholder="SELECT OR TYPE CARGO DESTINATION..."
+                  isCreatable={true}
+                />
+              </div>
+              <p className="text-[10px] text-slate-400 mt-0.5 font-mono">Drop-off point auto-populated during transaction</p>
             </div>
           </div>
 
@@ -926,13 +943,13 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-500 uppercase">Agency Transporter Name *</label>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Agency Transporter Name *</label>
               <div className="mt-1">
                 <SearchableSelect
                   options={transporters.map(t => ({ value: t.transporterName, label: t.transporterName, sublabel: t.transporterCode }))}
                   value={driverForm.transporterName || ''}
                   onChange={val => setDriverForm({...driverForm, transporterName: val})}
-                  placeholder="Search Transporter..."
+                  placeholder="SEARCH TRANSPORTER AGENCY..."
                   isCreatable={true}
                 />
               </div>
@@ -1342,7 +1359,7 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
       {/* FORM DRAWER/MODAL POPUP */}
       {showModal && (
         <div id="master-drawer-modal" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border-4 border-slate-950 shadow-[8px_8px_0px_#0F172A] w-full max-w-lg max-h-[92vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
+          <div className="bg-white rounded-2xl border-4 border-slate-950 shadow-[8px_8px_0px_#0F172A] w-full max-w-xl max-h-[92vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
             
             {/* Modal Title */}
             <div className="bg-slate-950 text-white px-6 py-4.5 flex items-center justify-between border-b-4 border-slate-950 shrink-0">

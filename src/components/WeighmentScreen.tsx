@@ -587,7 +587,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                     options={historicalSources.map(s => ({ value: s, label: s }))}
                     value={source}
                     onChange={setSource}
-                    placeholder="Select or type cargo source..."
+                    placeholder="SELECT OR TYPE CARGO SOURCE..."
                     isCreatable={true}
                   />
                 </div>
@@ -604,7 +604,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                     options={customers.map(c => ({ value: c.id, label: c.customerName, sublabel: c.customerCode }))}
                     value={selectedCustomerId}
                     onChange={setSelectedCustomerId}
-                    placeholder="Search Customer..."
+                    placeholder="SEARCH CUSTOMER..."
                   />
                 </div>
               </div>
@@ -617,7 +617,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                     options={materials.map(m => ({ value: m.id, label: `${m.materialName} (${m.unit})`, sublabel: m.materialCode }))}
                     value={selectedMaterialId}
                     onChange={setSelectedMaterialId}
-                    placeholder="Search Material cargo..."
+                    placeholder="SEARCH MATERIAL CARGO..."
                   />
                 </div>
               </div>
@@ -630,7 +630,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                     options={transporters.map(t => ({ value: t.id, label: t.transporterName, sublabel: t.transporterCode }))}
                     value={selectedTransporterId}
                     onChange={setSelectedTransporterId}
-                    placeholder="Search Transporter agency..."
+                    placeholder="SEARCH TRANSPORTER AGENCY..."
                   />
                 </div>
               </div>
@@ -643,7 +643,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                     options={drivers.map(d => ({ value: d.id || d.driverName, label: d.driverName, sublabel: d.transporterName }))}
                     value={selectedDriverId}
                     onChange={setSelectedDriverId}
-                    placeholder="Search Driver registry..."
+                    placeholder="SEARCH DRIVER REGISTRY..."
                     isCreatable={true}
                   />
                 </div>
@@ -657,7 +657,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                     options={historicalDestinations.map(d => ({ value: d, label: d }))}
                     value={destination}
                     onChange={setDestination}
-                    placeholder="Select or type cargo destination..."
+                    placeholder="SELECT OR TYPE CARGO DESTINATION..."
                     isCreatable={true}
                   />
                 </div>
