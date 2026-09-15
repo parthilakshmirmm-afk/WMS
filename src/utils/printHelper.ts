@@ -131,11 +131,20 @@ export function printDocketTicket(htmlContent: string, title: string, isThermal:
         justify-content: space-between !important;
       }
       img {
-        max-height: 75px !important;
-        height: 75px !important;
+        max-width: 100% !important;
         object-fit: cover !important;
+        object-position: center !important;
         display: block !important;
       }
+      .w-full { width: 100% !important; }
+      .h-full { height: 100% !important; }
+      .max-w-\[360px\] { max-width: 360px !important; }
+      .mx-auto { margin-left: auto !important; margin-right: auto !important; }
+      .h-\[160px\] { height: 160px !important; }
+      .h-\[145px\] { height: 145px !important; }
+      .h-\[190px\] { height: 190px !important; }
+      .h-\[110px\] { height: 110px !important; }
+      .border-dashed { border-style: dashed !important; }
       .grid { display: grid !important; }
       .grid-cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
       .grid-cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }

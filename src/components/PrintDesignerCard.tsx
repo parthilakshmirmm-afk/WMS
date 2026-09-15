@@ -209,11 +209,12 @@ export default function PrintDesignerCard({
                   <label className="block text-[10px] font-black text-slate-600 uppercase tracking-wider font-mono mb-1.5">
                     Image Print Height Limit
                   </label>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                     {[
-                      { id: 'compact', label: 'Compact (75px)', desc: 'Optimal for 1 Page' },
-                      { id: 'medium', label: 'Medium (95px)', desc: 'Larger preview' },
-                      { id: 'mini', label: 'Mini Strip (60px)', desc: 'Maximum content room' },
+                      { id: 'medium', label: 'Standard (160px)', desc: 'Decent 16:9 view' },
+                      { id: 'compact', label: 'Compact (145px)', desc: 'Balanced 1-page' },
+                      { id: 'large', label: 'Large (190px)', desc: 'High-detail snapshot' },
+                      { id: 'mini', label: 'Mini (110px)', desc: 'Space-saving strip' },
                     ].map(h => (
                       <button
                         key={h.id}

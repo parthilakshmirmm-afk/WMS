@@ -12,7 +12,7 @@ interface TicketTemplateProps {
 export const DEFAULT_PRINT_SETTINGS: PrintFormatSettings = {
   paperSize: 'A4',
   layoutStyle: 'compact',
-  cctvPrintHeight: 'compact',
+  cctvPrintHeight: 'medium',
   showCompanyHeader: true,
   showCctvImages: true,
   showSignatures: true,
@@ -64,14 +64,15 @@ export default function TicketTemplate({
   const showTransporter = systemSettings.showTransporter !== false;
   const showCctv = systemSettings.showCctv !== false && cfg.showCctvImages !== false && cfg.cctvPrintHeight !== 'none';
 
-  // Height map for CCTV thumbnail strictly preventing multi-page overflow
+  // Height map for CCTV thumbnails with decent, clearly viewable 16:9 proportions
   const cctvHeightMap: Record<string, { tw: string; inlinePx: number }> = {
-    compact: { tw: 'h-[75px]', inlinePx: 75 },
-    medium: { tw: 'h-[95px]', inlinePx: 95 },
-    mini: { tw: 'h-[60px]', inlinePx: 60 },
+    medium: { tw: 'h-[160px]', inlinePx: 160 },
+    compact: { tw: 'h-[145px]', inlinePx: 145 },
+    large: { tw: 'h-[190px]', inlinePx: 190 },
+    mini: { tw: 'h-[110px]', inlinePx: 110 },
     none: { tw: 'h-0', inlinePx: 0 }
   };
-  const imgHeight = cctvHeightMap[cfg.cctvPrintHeight] || cctvHeightMap.compact;
+  const imgHeight = cctvHeightMap[cfg.cctvPrintHeight] || cctvHeightMap.medium;
 
   const textDensityClass = cfg.fontSizeScale === 'compact' ? 'text-xs' : 'text-sm';
 
@@ -442,76 +443,117 @@ export default function TicketTemplate({
       )}
 
       {/* ======================================================== */}
-      {/* 4. CCTV AUDIT SNAPSHOTS (STRICTLY CONSTRAINED HEIGHT)      */}
+      {/* 4. CCTV AUDIT SNAPSHOTS (DECENT VIEWABLE 16:9 PROPORTIONS) */}
       {/* ======================================================== */}
       {showCctv && (transaction.entryImagePath || transaction.exitImagePath) && (
-        <div className="mt-3 border border-slate-950 rounded-lg p-2 bg-slate-50/50">
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-[9px] font-black uppercase font-mono tracking-wider text-slate-700 flex items-center gap-1">
-              <Camera className="w-3 h-3 text-slate-900" />
+        <div className="mt-3 border border-slate-950 rounded-lg p-2.5 bg-slate-50/70">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[9px] font-black uppercase font-mono tracking-wider text-slate-800 flex items-center gap-1.5">
+              <Camera className="w-3.5 h-3.5 text-slate-950" />
               CCTV Camera Visual Audit Trail
             </span>
             <span className="text-[8px] font-mono text-slate-400">AUTOMATIC SCALE TIME-STAMPED PHOTOGRAPHS</span>
           </div>
 
-          <div className="flex gap-3">
-            {transaction.entryImagePath && (
-              <div className="flex-1 bg-slate-950 rounded-md p-1 border border-slate-950 text-center">
-                <div className="flex justify-between text-[8px] font-mono text-slate-300 px-1 pb-0.5">
-                  <span>SCALE IN (CAM 1)</span>
+          <div className={
+            (transaction.exitImagePath || transaction.processType === 'Standard')
+              ? "grid grid-cols-2 gap-3"
+              : "w-full max-w-[360px] mx-auto"
+          }>
+            {/* SCALE IN (CAM 1) */}
+            {transaction.entryImagePath ? (
+              <div className="bg-slate-950 rounded-md p-1.5 border border-slate-950 text-center flex flex-col justify-between shadow-sm">
+                <div className="flex justify-between items-center text-[8px] font-mono text-slate-300 px-1 pb-1">
+                  <span className="font-bold flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block"></span>
+                    SCALE IN (CAM 1)
+                  </span>
                   <span className="text-emerald-400 font-bold">{transaction.firstWeight.toLocaleString()} kg</span>
                 </div>
                 <div 
-                  className={`w-full overflow-hidden rounded relative bg-slate-900 ${imgHeight.tw}`}
+                  className={`w-full overflow-hidden rounded relative bg-slate-900 flex items-center justify-center ${imgHeight.tw}`}
                   style={{ height: `${imgHeight.inlinePx}px`, maxHeight: `${imgHeight.inlinePx}px` }}
                 >
                   <img 
                     src={transaction.entryImagePath} 
                     alt="Entry scale capture" 
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-cover object-center"
                     style={{ 
                       width: '100%', 
                       height: `${imgHeight.inlinePx}px`, 
                       maxHeight: `${imgHeight.inlinePx}px`, 
                       objectFit: 'cover',
+                      objectPosition: 'center',
                       display: 'block'
                     }}
                   />
-                  <div className="absolute bottom-0.5 right-1 bg-black/80 px-1 py-0.2 rounded text-[7px] font-mono text-emerald-300">
+                  <div className="absolute bottom-1 right-1 bg-black/85 px-1.5 py-0.5 rounded text-[8px] font-mono font-bold text-emerald-300 border border-emerald-500/40">
                     {transaction.vehicleNumber}
                   </div>
                 </div>
               </div>
-            )}
+            ) : null}
 
-            {transaction.exitImagePath && (
-              <div className="flex-1 bg-slate-950 rounded-md p-1 border border-slate-950 text-center">
-                <div className="flex justify-between text-[8px] font-mono text-slate-300 px-1 pb-0.5">
-                  <span>SCALE OUT (CAM 2)</span>
-                  <span className="text-amber-400 font-bold">{transaction.secondWeight ? `${transaction.secondWeight.toLocaleString()} kg` : `${transaction.firstWeight.toLocaleString()} kg`}</span>
+            {/* SCALE OUT (CAM 2) or Pending 2nd Weighment Placeholder for 1st Weighment Ticket */}
+            {transaction.exitImagePath ? (
+              <div className="bg-slate-950 rounded-md p-1.5 border border-slate-950 text-center flex flex-col justify-between shadow-sm">
+                <div className="flex justify-between items-center text-[8px] font-mono text-slate-300 px-1 pb-1">
+                  <span className="font-bold flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block"></span>
+                    SCALE OUT (CAM 2)
+                  </span>
+                  <span className="text-amber-400 font-bold">
+                    {transaction.secondWeight ? `${transaction.secondWeight.toLocaleString()} kg` : `${transaction.firstWeight.toLocaleString()} kg`}
+                  </span>
                 </div>
                 <div 
-                  className={`w-full overflow-hidden rounded relative bg-slate-900 ${imgHeight.tw}`}
+                  className={`w-full overflow-hidden rounded relative bg-slate-900 flex items-center justify-center ${imgHeight.tw}`}
                   style={{ height: `${imgHeight.inlinePx}px`, maxHeight: `${imgHeight.inlinePx}px` }}
                 >
                   <img 
                     src={transaction.exitImagePath} 
                     alt="Exit scale capture" 
-                    className="w-full h-full object-cover"
+                    className="w-full h-full object-cover object-center"
                     style={{ 
                       width: '100%', 
                       height: `${imgHeight.inlinePx}px`, 
                       maxHeight: `${imgHeight.inlinePx}px`, 
                       objectFit: 'cover',
+                      objectPosition: 'center',
                       display: 'block'
                     }}
                   />
-                  <div className="absolute bottom-0.5 right-1 bg-black/80 px-1 py-0.2 rounded text-[7px] font-mono text-amber-300">
+                  <div className="absolute bottom-1 right-1 bg-black/85 px-1.5 py-0.5 rounded text-[8px] font-mono font-bold text-amber-300 border border-amber-500/40">
                     OUTBOUND
                   </div>
                 </div>
               </div>
-            )}
+            ) : transaction.processType === 'Standard' ? (
+              <div 
+                className="bg-slate-100/90 rounded-md p-2 border-2 border-dashed border-slate-300 text-center flex flex-col justify-between"
+                style={{ height: `${imgHeight.inlinePx + 24}px` }}
+              >
+                <div className="flex justify-between items-center text-[8px] font-mono text-slate-500 px-1 pb-1 border-b border-slate-200">
+                  <span className="font-bold flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block"></span>
+                    SCALE OUT (CAM 2)
+                  </span>
+                  <span className="text-slate-400 font-bold">PENDING TARE</span>
+                </div>
+                <div className="flex flex-col items-center justify-center flex-1 py-3 text-slate-400">
+                  <Camera className="w-7 h-7 text-slate-300 mb-1" />
+                  <span className="text-[9px] font-mono font-bold text-slate-600 uppercase tracking-wide">
+                    2nd Weighment Pending
+                  </span>
+                  <span className="text-[7.5px] font-mono text-slate-400 max-w-[200px] leading-tight mt-0.5">
+                    Outbound exit scale snapshot captures on second weighment
+                  </span>
+                </div>
+                <div className="text-[7.5px] font-mono font-bold text-slate-500 bg-slate-200/70 py-0.5 rounded text-center uppercase tracking-wider">
+                  Tare Weighment Awaited
+                </div>
+              </div>
+            ) : null}
           </div>
         </div>
       )}

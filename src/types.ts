@@ -164,7 +164,7 @@ export interface CCTVSettings {
 
 export type PrintPaperSize = 'A4' | 'A5_landscape' | 'Thermal_3inch';
 export type PrintLayoutStyle = 'compact' | 'classic' | 'modern';
-export type CctvPrintHeight = 'compact' | 'medium' | 'mini' | 'none';
+export type CctvPrintHeight = 'compact' | 'medium' | 'mini' | 'none' | 'large';
 
 export interface PrintFormatSettings {
   paperSize: PrintPaperSize;

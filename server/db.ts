@@ -206,7 +206,7 @@ const DEFAULT_STATE: DBState = {
     printFormat: {
       paperSize: 'A4',
       layoutStyle: 'compact',
-      cctvPrintHeight: 'compact',
+      cctvPrintHeight: 'medium',
       showCompanyHeader: true,
       showCctvImages: true,
       showSignatures: true,
