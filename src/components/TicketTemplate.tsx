@@ -303,7 +303,7 @@ export default function TicketTemplate({
 
           <div className="text-right flex flex-col items-end">
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 border border-emerald-800 text-[9px] font-black text-emerald-950 uppercase tracking-wide">
-              <ShieldCheck className="w-3 h-3 text-emerald-700" /> OFFICIAL 1-PAGE CERTIFICATE
+              <ShieldCheck className="w-3 h-3 text-emerald-700" size={12} /> OFFICIAL 1-PAGE CERTIFICATE
             </div>
             <div className="mt-1.5 bg-slate-100 border-2 border-slate-950 px-2.5 py-0.5 rounded text-xs font-mono font-black text-slate-950 shadow-[1px_1px_0px_#000]">
               TICKET #{transaction.transactionNo}
@@ -449,7 +449,7 @@ export default function TicketTemplate({
         <div className="mt-3 border border-slate-950 rounded-lg p-2.5 bg-slate-50/70">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[9px] font-black uppercase font-mono tracking-wider text-slate-800 flex items-center gap-1.5">
-              <Camera className="w-3.5 h-3.5 text-slate-950" />
+              <Camera className="w-3.5 h-3.5 text-slate-950" size={14} />
               CCTV Camera Visual Audit Trail
             </span>
             <span className="text-[8px] font-mono text-slate-400">AUTOMATIC SCALE TIME-STAMPED PHOTOGRAPHS</span>
@@ -472,7 +472,7 @@ export default function TicketTemplate({
                 </div>
                 <div 
                   className={`w-full overflow-hidden rounded relative bg-slate-900 flex items-center justify-center ${imgHeight.tw}`}
-                  style={{ height: `${imgHeight.inlinePx}px`, maxHeight: `${imgHeight.inlinePx}px` }}
+                  style={{ position: 'relative', width: '100%', height: `${imgHeight.inlinePx}px`, maxHeight: `${imgHeight.inlinePx}px`, overflow: 'hidden' }}
                 >
                   <img 
                     src={transaction.entryImagePath} 
@@ -487,7 +487,10 @@ export default function TicketTemplate({
                       display: 'block'
                     }}
                   />
-                  <div className="absolute bottom-1 right-1 bg-black/85 px-1.5 py-0.5 rounded text-[8px] font-mono font-bold text-emerald-300 border border-emerald-500/40">
+                  <div 
+                    className="absolute bottom-1 right-1 bg-black/85 px-1.5 py-0.5 rounded text-[8px] font-mono font-bold text-emerald-300 border border-emerald-500/40"
+                    style={{ position: 'absolute', bottom: '4px', right: '4px', whiteSpace: 'nowrap', zIndex: 10, lineHeight: 1 }}
+                  >
                     {transaction.vehicleNumber}
                   </div>
                 </div>
@@ -508,7 +511,7 @@ export default function TicketTemplate({
                 </div>
                 <div 
                   className={`w-full overflow-hidden rounded relative bg-slate-900 flex items-center justify-center ${imgHeight.tw}`}
-                  style={{ height: `${imgHeight.inlinePx}px`, maxHeight: `${imgHeight.inlinePx}px` }}
+                  style={{ position: 'relative', width: '100%', height: `${imgHeight.inlinePx}px`, maxHeight: `${imgHeight.inlinePx}px`, overflow: 'hidden' }}
                 >
                   <img 
                     src={transaction.exitImagePath} 
@@ -523,7 +526,10 @@ export default function TicketTemplate({
                       display: 'block'
                     }}
                   />
-                  <div className="absolute bottom-1 right-1 bg-black/85 px-1.5 py-0.5 rounded text-[8px] font-mono font-bold text-amber-300 border border-amber-500/40">
+                  <div 
+                    className="absolute bottom-1 right-1 bg-black/85 px-1.5 py-0.5 rounded text-[8px] font-mono font-bold text-amber-300 border border-amber-500/40"
+                    style={{ position: 'absolute', bottom: '4px', right: '4px', whiteSpace: 'nowrap', zIndex: 10, lineHeight: 1 }}
+                  >
                     OUTBOUND
                   </div>
                 </div>
@@ -541,7 +547,7 @@ export default function TicketTemplate({
                   <span className="text-slate-400 font-bold">PENDING TARE</span>
                 </div>
                 <div className="flex flex-col items-center justify-center flex-1 py-3 text-slate-400">
-                  <Camera className="w-7 h-7 text-slate-300 mb-1" />
+                  <Camera className="w-7 h-7 text-slate-300 mb-1" size={28} />
                   <span className="text-[9px] font-mono font-bold text-slate-600 uppercase tracking-wide">
                     2nd Weighment Pending
                   </span>
@@ -592,7 +598,7 @@ export default function TicketTemplate({
         <div className="flex items-center gap-2">
           {cfg.showQrCode && (
             <div className="flex items-center gap-1 border border-slate-300 p-1 rounded bg-white">
-              <QrCode className="w-5 h-5 text-slate-800" />
+              <QrCode className="w-5 h-5 text-slate-800" size={20} />
               <div className="text-[7px] leading-tight">
                 <span className="font-bold text-slate-800">SECURE HASH</span><br />
                 {transaction.transactionNo.slice(-8)}
