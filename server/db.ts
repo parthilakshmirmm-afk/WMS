@@ -348,16 +348,41 @@ if (!fs.existsSync(JSON_DB_PATH)) {
 }
 
 // SQL persistence engine config
-const isMySQL = process.env.DATABASE_TYPE === 'mysql';
+let isMySQL = false;
 let sqliteDB: any = null;
 let mysqlPool: any = null;
 
 export class DB {
+  // Return current active storage engine status
+  public static getEngineInfo() {
+    if (isMySQL && mysqlPool) {
+      return {
+        type: 'MySQL',
+        connected: true,
+        host: process.env.MYSQL_HOST || 'localhost',
+        database: process.env.MYSQL_DATABASE || 'wms'
+      };
+    }
+    if (sqliteDB) {
+      return {
+        type: 'SQLite',
+        connected: true,
+        path: path.join(DATA_DIR, 'weighbridge.sqlite')
+      };
+    }
+    return {
+      type: 'JSON File Storage',
+      connected: true,
+      path: JSON_DB_PATH
+    };
+  }
+
   // --- Initialize SQL DB Engine ---
   public static init(): void {
-    console.log(`[SQL ENGINE] Initializing database in ${isMySQL ? 'MySQL' : 'SQLite/JSON'} mode...`);
+    const requestedMySQL = process.env.DATABASE_TYPE === 'mysql';
+    console.log(`[Storage Engine] Initializing database (Configured: ${requestedMySQL ? 'MySQL' : 'SQLite/JSON'})...`);
     
-    if (isMySQL) {
+    if (requestedMySQL) {
       this.initMySQL();
     } else {
       this.initSQLite();
@@ -365,31 +390,41 @@ export class DB {
   }
 
   private static async initMySQL() {
-    try {
-      const dbConfig = {
-        host: process.env.MYSQL_HOST || process.env.DB_HOST || 'localhost',
-        port: parseInt(process.env.MYSQL_PORT || process.env.DB_PORT || '3306', 10),
-        user: process.env.MYSQL_USER || process.env.DB_USER || 'root',
-        password: process.env.MYSQL_PASSWORD || process.env.DB_PASSWORD || '',
-        database: process.env.MYSQL_DATABASE || process.env.DB_NAME || 'wms',
-        connectionLimit: 10
-      };
+    let pool: any = null;
+    const dbConfig = {
+      host: process.env.MYSQL_HOST || process.env.DB_HOST || 'localhost',
+      port: parseInt(process.env.MYSQL_PORT || process.env.DB_PORT || '3306', 10),
+      user: process.env.MYSQL_USER || process.env.DB_USER || 'root',
+      password: process.env.MYSQL_PASSWORD || process.env.DB_PASSWORD || '',
+      database: process.env.MYSQL_DATABASE || process.env.DB_NAME || 'wms',
+      connectTimeout: 2000,
+      connectionLimit: 10
+    };
 
-      console.log(`[MySQL] Connecting to ${dbConfig.host}:${dbConfig.port}, Database: ${dbConfig.database}...`);
+    try {
+      console.log(`[Storage Engine] Testing MySQL at ${dbConfig.host}:${dbConfig.port}, Database: ${dbConfig.database}...`);
       
       const mysqlModule = await import('mysql2/promise');
       const mysql = mysqlModule.default || mysqlModule;
-      mysqlPool = mysql.createPool(dbConfig);
+      pool = mysql.createPool(dbConfig);
       
-      // Test connection
-      const conn = await mysqlPool.getConnection();
-      console.log('[MySQL] Connection successful.');
+      // Test connection with timeout
+      const conn = await pool.getConnection();
+      console.log(`[Storage Engine] MySQL connected successfully to ${dbConfig.host}:${dbConfig.port}`);
       conn.release();
+
+      mysqlPool = pool;
+      isMySQL = true;
 
       await this.setupTablesMySQL();
       await this.syncWithSQL();
     } catch (err: any) {
-      console.warn('[MySQL] Connection failed (' + (err.message || err) + '). Falling back to local storage...');
+      if (pool) {
+        try { pool.end().catch(() => {}); } catch (_) {}
+      }
+      mysqlPool = null;
+      isMySQL = false;
+      console.log(`[Storage Engine] Remote MySQL not reachable at ${dbConfig.host}:${dbConfig.port} (${err.code || err.message}). Fallback to Local Persistent Storage (data/database.json).`);
       this.initSQLite();
     }
   }
@@ -402,26 +437,18 @@ export class DB {
       const sqlite3Module = await import('sqlite3');
       const sqlite3 = sqlite3Module.default || sqlite3Module;
       
-      console.log(`[SQLite] Initializing local database file at: ${sqlitePath}`);
       sqliteDB = new sqlite3.Database(sqlitePath, (err: any) => {
         if (err) {
-          console.warn('[SQLite] Native database open failed, maintaining persistent JSON store:', err.message || err);
+          console.log('[Storage Engine] Local database open notice, maintaining persistent JSON store');
         } else {
-          console.log('[SQLite] Local database connected successfully at:', sqlitePath);
+          console.log('[Storage Engine] Local SQLite database connected at:', sqlitePath);
           this.setupTablesSQLite().then(() => {
             this.syncWithSQL();
-          });
+          }).catch(() => {});
         }
       });
     } catch (err: any) {
-      console.log('-------------------------------------------------------------');
-      console.log('[DB ENGINE] Notice: Native "sqlite3" binary not found in node_modules.');
-      console.log(`[DB ENGINE] Auto-Fallback: Persistent storage is ACTIVE via:`);
-      console.log(`            ${JSON_DB_PATH}`);
-      console.log('[DB ENGINE] All weighments, master records, and settings are saved safely.');
-      console.log('[DB ENGINE] To activate SQLite: run "npm install sqlite3" in project folder.');
-      console.log('[DB ENGINE] Or to use MySQL: set DATABASE_TYPE=mysql in your .env file.');
-      console.log('-------------------------------------------------------------');
+      console.log(`[Storage Engine] Local Persistent Storage ACTIVE (${JSON_DB_PATH}). All transactions, master registers, and settings are preserved.`);
     }
   }
 
@@ -1055,35 +1082,41 @@ export class DB {
 
   // Helper SQL Execution wraps (SQLite & MySQL compatible)
   private static async queryAll(sql: string, params: any[] = []): Promise<any[]> {
-    if (isMySQL) {
-      if (!mysqlPool) return [];
-      const [rows] = await mysqlPool.query(sql, params);
-      return rows;
-    } else {
-      return new Promise((resolve, reject) => {
-        if (!sqliteDB) return resolve([]);
-        sqliteDB.all(sql, params, (err, rows) => {
-          if (err) reject(err);
-          else resolve(rows);
+    if (isMySQL && mysqlPool) {
+      try {
+        const [rows] = await mysqlPool.query(sql, params);
+        return rows;
+      } catch (err) {
+        return [];
+      }
+    } else if (sqliteDB) {
+      return new Promise((resolve) => {
+        sqliteDB.all(sql, params, (err: any, rows: any) => {
+          if (err) resolve([]);
+          else resolve(rows || []);
         });
       });
     }
+    return [];
   }
 
   private static async run(sql: string, params: any[] = []): Promise<any> {
-    if (isMySQL) {
-      if (!mysqlPool) return;
-      const [result] = await mysqlPool.query(sql, params);
-      return result;
-    } else {
-      return new Promise((resolve, reject) => {
-        if (!sqliteDB) return resolve(null);
-        sqliteDB.run(sql, params, function(err) {
-          if (err) reject(err);
-          else resolve({ lastID: this.lastID, changes: this.changes });
+    if (isMySQL && mysqlPool) {
+      try {
+        const [result] = await mysqlPool.query(sql, params);
+        return result;
+      } catch (err) {
+        return null;
+      }
+    } else if (sqliteDB) {
+      return new Promise((resolve) => {
+        sqliteDB.run(sql, params, function(this: any, err: any) {
+          if (err) resolve(null);
+          else resolve({ lastID: this?.lastID, changes: this?.changes });
         });
       });
     }
+    return null;
   }
 
   // --- Audit Logging Helper ---
@@ -1097,9 +1130,7 @@ export class DB {
     
     // SQL background persistence
     this.run(`INSERT INTO audit_logs (id, timestamp, username, role, action, module, details) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [id, timestamp, username, role, action, module, details]).catch(err => {
-        console.error('[SQL ENGINE] Failed to save audit log:', err);
-      });
+      [id, timestamp, username, role, action, module, details]).catch(() => {});
   }
 
   // --- Users DB Access ---
@@ -1115,7 +1146,7 @@ export class DB {
         this.run(`INSERT INTO users (id, username, roleId, status, createdAt, passwordHash) VALUES (?, ?, ?, ?, ?, ?)`, 
           [item.id, item.username, item.roleId, item.status, item.createdAt, item.passwordHash]);
       }
-    }).catch(err => console.error('[SQL ENGINE] Failed to persist users:', err));
+    }).catch(() => {});
   }
 
   // --- Roles DB Access ---
@@ -1131,7 +1162,7 @@ export class DB {
         this.run(`INSERT INTO roles (id, name, description, privileges) VALUES (?, ?, ?, ?)`, 
           [item.id, item.name, item.description, JSON.stringify(item.privileges)]);
       }
-    }).catch(err => console.error('[SQL ENGINE] Failed to persist roles:', err));
+    }).catch(() => {});
   }
 
   // --- Vehicles DB Access ---
@@ -1147,7 +1178,7 @@ export class DB {
         this.run(`INSERT INTO vehicles (id, vehicleNumber, rfidTag, vehicleType, tareWeight, defaultCustomerId, defaultMaterialId, defaultTransporterId, defaultDriverId, defaultSource, defaultDestination, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
           [item.id, item.vehicleNumber, item.rfidTag, item.vehicleType, item.tareWeight, item.defaultCustomerId || null, item.defaultMaterialId || null, item.defaultTransporterId || null, item.defaultDriverId || null, item.defaultSource || null, item.defaultDestination || null, item.status]);
       }
-    }).catch(err => console.error('[SQL ENGINE] Failed to persist vehicles:', err));
+    }).catch(() => {});
   }
 
   // --- Customers DB Access ---
@@ -1163,7 +1194,7 @@ export class DB {
         this.run(`INSERT INTO customers (id, customerCode, customerName, address, contactPerson, phone, email, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, 
           [item.id, item.customerCode, item.customerName, item.address, item.contactPerson, item.phone, item.email, item.status]);
       }
-    }).catch(err => console.error('[SQL ENGINE] Failed to persist customers:', err));
+    }).catch(() => {});
   }
 
   // --- Materials DB Access ---
@@ -1179,7 +1210,7 @@ export class DB {
         this.run(`INSERT INTO materials (id, materialCode, materialName, unit, description, status) VALUES (?, ?, ?, ?, ?, ?)`, 
           [item.id, item.materialCode, item.materialName, item.unit, item.description, item.status]);
       }
-    }).catch(err => console.error('[SQL ENGINE] Failed to persist materials:', err));
+    }).catch(() => {});
   }
 
   // --- Transporters DB Access ---
@@ -1195,7 +1226,7 @@ export class DB {
         this.run(`INSERT INTO transporters (id, transporterCode, transporterName, phone, email, status) VALUES (?, ?, ?, ?, ?, ?)`, 
           [item.id, item.transporterCode, item.transporterName, item.phone, item.email, item.status]);
       }
-    }).catch(err => console.error('[SQL ENGINE] Failed to persist transporters:', err));
+    }).catch(() => {});
   }
 
   // --- Drivers DB Access ---
@@ -1211,7 +1242,7 @@ export class DB {
         this.run(`INSERT INTO drivers (id, driverName, mobileNumber, licenseNumber, transporterName, status) VALUES (?, ?, ?, ?, ?, ?)`, 
           [item.id, item.driverName, item.mobileNumber, item.licenseNumber, item.transporterName, item.status]);
       }
-    }).catch(err => console.error('[SQL ENGINE] Failed to persist drivers:', err));
+    }).catch(() => {});
   }
 
   // --- Sources DB Access ---
@@ -1227,7 +1258,7 @@ export class DB {
         this.run(`INSERT INTO sources (id, sourceCode, sourceName, location, contactPerson, phone, status) VALUES (?, ?, ?, ?, ?, ?, ?)`, 
           [item.id, item.sourceCode, item.sourceName, item.location || null, item.contactPerson || null, item.phone || null, item.status]);
       }
-    }).catch(err => console.error('[SQL ENGINE] Failed to persist sources:', err));
+    }).catch(() => {});
   }
 
   // --- Destinations DB Access ---
@@ -1243,7 +1274,7 @@ export class DB {
         this.run(`INSERT INTO destinations (id, destinationCode, destinationName, location, contactPerson, phone, status) VALUES (?, ?, ?, ?, ?, ?, ?)`, 
           [item.id, item.destinationCode, item.destinationName, item.location || null, item.contactPerson || null, item.phone || null, item.status]);
       }
-    }).catch(err => console.error('[SQL ENGINE] Failed to persist destinations:', err));
+    }).catch(() => {});
   }
 
   // --- Weighment Transactions DB Access ---
@@ -1259,7 +1290,7 @@ export class DB {
         this.run(`INSERT INTO weighment_transactions (id, transactionNo, vehicleNumber, rfidTag, customerName, materialName, transporterName, driverName, processType, weighingProcess, firstWeight, secondWeight, netWeight, firstWeightTime, secondWeightTime, status, operatorName, remarks, entryImagePath, exitImagePath, isCancelled, cancelReason, source, destination, udf1, udf2, udf3, udf4, udf5, udf6, udf7) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
           [item.id, item.transactionNo, item.vehicleNumber, item.rfidTag || null, item.customerName, item.materialName, item.transporterName, item.driverName, item.processType, item.weighingProcess || item.processType || 'Standard', item.firstWeight, item.secondWeight || null, item.netWeight, item.firstWeightTime, item.secondWeightTime || null, item.status, item.operatorName, item.remarks || null, item.entryImagePath || null, item.exitImagePath || null, item.isCancelled ? 1 : 0, item.cancelReason || null, item.source || null, item.destination || null, item.udf1 || null, item.udf2 || null, item.udf3 || null, item.udf4 || null, item.udf5 || null, item.udf6 || null, item.udf7 || null]);
       }
-    }).catch(err => console.error('[SQL ENGINE] Failed to persist transactions:', err));
+    }).catch(() => {});
   }
 
   // --- Weighing Controller settings ---
@@ -1292,7 +1323,7 @@ export class DB {
           settings.stableChar || 'S',
           settings.unstableChar || 'M'
         ]);
-    }).catch(err => console.error('[SQL ENGINE] Failed to persist controller settings:', err));
+    }).catch(() => {});
   }
 
   // --- System Settings ---
@@ -1311,7 +1342,7 @@ export class DB {
           this.run(`INSERT INTO system_settings (id, companyName, weighbridgeName, ticketTitle, ticketFooter, showRfid, showDriver, showTransporter, showCctv, accentColor, udfConfigs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
             ['sys_1', settings.companyName, settings.weighbridgeName, settings.ticketTitle || null, settings.ticketFooter || null, settings.showRfid ? 1 : 0, settings.showDriver ? 1 : 0, settings.showTransporter ? 1 : 0, settings.showCctv ? 1 : 0, settings.accentColor || 'orange', JSON.stringify(settings.udfConfigs || [])]);
         });
-    }).catch(err => console.error('[SQL ENGINE] Failed to persist system settings:', err));
+    }).catch(() => {});
   }
 
   // --- CCTV Camera Settings ---

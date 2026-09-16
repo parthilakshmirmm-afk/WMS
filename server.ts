@@ -28,6 +28,15 @@ const logSystemAction = (req: Request, action: string, module: string, details: 
   DB.logAction(username, role, action, module, details);
 };
 
+// System Health & Database Status
+app.get('/api/health', (req: Request, res: Response) => {
+  res.json({ status: 'ok', engine: DB.getEngineInfo() });
+});
+
+app.get('/api/db-status', (req: Request, res: Response) => {
+  res.json(DB.getEngineInfo());
+});
+
 // ==========================================
 // 1. AUTHENTICATION APIs
 // ==========================================
