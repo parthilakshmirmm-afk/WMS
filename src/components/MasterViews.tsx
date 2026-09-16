@@ -5,7 +5,7 @@ import {
   Scale, Radio, MapPin, Navigation, Download, AlertTriangle, CheckCircle2, Sliders
 } from 'lucide-react';
 import { api } from '../utils/api';
-import { Vehicle, Customer, Material, Transporter, Driver, WeighingControllerSettings } from '../types';
+import { Vehicle, Customer, Material, Transporter, Driver, Source, Destination, WeighingControllerSettings } from '../types';
 import SearchableSelect from './SearchableSelect';
 
 interface MasterViewsProps {
@@ -26,6 +26,8 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
   const [materials, setMaterials] = useState<Material[]>([]);
   const [transporters, setTransporters] = useState<Transporter[]>([]);
   const [drivers, setDrivers] = useState<Driver[]>([]);
+  const [sources, setSources] = useState<Source[]>([]);
+  const [destinations, setDestinations] = useState<Destination[]>([]);
 
   // Form Modals State
   const [showModal, setShowModal] = useState(false);
@@ -50,6 +52,12 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
   const [driverForm, setDriverForm] = useState<Partial<Driver>>({
     driverName: '', mobileNumber: '', licenseNumber: '', transporterName: '', status: 'Active'
   });
+  const [sourceForm, setSourceForm] = useState<Partial<Source>>({
+    sourceCode: '', sourceName: '', location: '', contactPerson: '', phone: '', status: 'Active'
+  });
+  const [destinationForm, setDestinationForm] = useState<Partial<Destination>>({
+    destinationCode: '', destinationName: '', location: '', contactPerson: '', phone: '', status: 'Active'
+  });
 
   // Weighing Controller & Live Tare Weight State
   const [controllerSettings, setControllerSettings] = useState<WeighingControllerSettings | null>(null);
@@ -64,18 +72,22 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
     setLoading(true);
     setErrorMsg('');
     try {
-      const [v, c, m, t, d] = await Promise.all([
+      const [v, c, m, t, d, s, dst] = await Promise.all([
         api.getVehicles(),
         api.getCustomers(),
         api.getMaterials(),
         api.getTransporters(),
-        api.getDrivers()
+        api.getDrivers(),
+        api.getSources(),
+        api.getDestinations()
       ]);
       setVehicles(v);
       setCustomers(c);
       setMaterials(m);
       setTransporters(t);
       setDrivers(d);
+      setSources(s);
+      setDestinations(dst);
 
       // Also check controller settings for weighing scale integration
       try {
@@ -179,16 +191,20 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
 
   // Unique suggestions for Data Source & Destination
   const uniqueSources = Array.from(new Set([
+    ...sources.map(s => s.sourceName),
     'Quarry Pit #4', 'Mine Shaft North', 'Silo Yard A', 'Central Depot', 'Dock Berth 2',
     ...vehicles.map(v => v.defaultSource).filter(Boolean)
   ])) as string[];
 
   const uniqueDestinations = Array.from(new Set([
+    ...destinations.map(d => d.destinationName),
     'Pune Plant Bay 2', 'Blast Furnace #1', 'Harbor Terminal 3', 'Warehouse East', 'Export Railhead',
     ...vehicles.map(v => v.defaultDestination).filter(Boolean)
   ])) as string[];
 
   const hasWritePrivilege = () => {
+    if (activeTab === 'sources') return userPrivileges.includes('manage_sources') || userPrivileges.includes('manage_vehicles');
+    if (activeTab === 'destinations') return userPrivileges.includes('manage_destinations') || userPrivileges.includes('manage_vehicles');
     return userPrivileges.includes('manage_vehicles'); // Unified write checks
   };
 
@@ -218,6 +234,10 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
         await api.deleteTransporter(id);
       } else if (activeTab === 'drivers') {
         await api.deleteDriver(id);
+      } else if (activeTab === 'sources') {
+        await api.deleteSource(id);
+      } else if (activeTab === 'destinations') {
+        await api.deleteDestination(id);
       }
       showFeedback('Entry deleted successfully');
       fetchAllData();
@@ -254,6 +274,8 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
     setMaterialForm({ materialCode: '', materialName: '', unit: 'MT', description: '', status: 'Active' });
     setTransporterForm({ transporterCode: '', transporterName: '', phone: '', email: '', status: 'Active' });
     setDriverForm({ driverName: '', mobileNumber: '', licenseNumber: '', transporterName: '', status: 'Active' });
+    setSourceForm({ sourceCode: '', sourceName: '', location: '', contactPerson: '', phone: '', status: 'Active' });
+    setDestinationForm({ destinationCode: '', destinationName: '', location: '', contactPerson: '', phone: '', status: 'Active' });
 
     setShowModal(true);
   };
@@ -281,6 +303,10 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
       setTransporterForm(record);
     } else if (activeTab === 'drivers') {
       setDriverForm(record);
+    } else if (activeTab === 'sources') {
+      setSourceForm(record);
+    } else if (activeTab === 'destinations') {
+      setDestinationForm(record);
     }
 
     setShowModal(true);
@@ -325,6 +351,20 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
           await api.addDriver(driverForm);
         } else {
           await api.updateDriver(editId!, driverForm);
+        }
+      } else if (activeTab === 'sources') {
+        if (!sourceForm.sourceCode || !sourceForm.sourceName) throw new Error('Source Code and Name are required');
+        if (modalType === 'add') {
+          await api.addSource(sourceForm);
+        } else {
+          await api.updateSource(editId!, sourceForm);
+        }
+      } else if (activeTab === 'destinations') {
+        if (!destinationForm.destinationCode || !destinationForm.destinationName) throw new Error('Destination Code and Name are required');
+        if (modalType === 'add') {
+          await api.addDestination(destinationForm);
+        } else {
+          await api.updateDestination(editId!, destinationForm);
         }
       }
 
@@ -980,6 +1020,182 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
         </div>
       );
     }
+
+    if (activeTab === 'sources') {
+      return (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase">Source Code *</label>
+              <input 
+                type="text" 
+                required
+                disabled={modalType === 'edit'}
+                placeholder="SRC-001"
+                value={sourceForm.sourceCode}
+                onChange={e => setSourceForm({...sourceForm, sourceCode: e.target.value.toUpperCase()})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold uppercase disabled:bg-slate-150 focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase">Source / Origin Name *</label>
+              <input 
+                type="text" 
+                required
+                placeholder="Quarry Pit #4"
+                value={sourceForm.sourceName}
+                onChange={e => setSourceForm({...sourceForm, sourceName: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase">Location / Yard Details</label>
+            <input 
+              type="text" 
+              placeholder="North Ridge Extraction Site, Gate 2"
+              value={sourceForm.location}
+              onChange={e => setSourceForm({...sourceForm, location: e.target.value})}
+              className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-500">Site Contact Person</label>
+              <input 
+                type="text" 
+                placeholder="Site Incharge"
+                value={sourceForm.contactPerson}
+                onChange={e => setSourceForm({...sourceForm, contactPerson: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-500">Contact Phone Number</label>
+              <input 
+                type="text" 
+                placeholder="9876543210"
+                value={sourceForm.phone}
+                onChange={e => setSourceForm({...sourceForm, phone: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase">Status</label>
+            <div className="flex gap-4 mt-2">
+              <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                <input 
+                  type="radio" 
+                  checked={sourceForm.status === 'Active'} 
+                  onChange={() => setSourceForm({...sourceForm, status: 'Active'})} 
+                  className="w-4 h-4 text-blue-600"
+                /> Active
+              </label>
+              <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                <input 
+                  type="radio" 
+                  checked={sourceForm.status === 'Inactive'} 
+                  onChange={() => setSourceForm({...sourceForm, status: 'Inactive'})} 
+                  className="w-4 h-4 text-blue-600"
+                /> Inactive
+              </label>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (activeTab === 'destinations') {
+      return (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase">Destination Code *</label>
+              <input 
+                type="text" 
+                required
+                disabled={modalType === 'edit'}
+                placeholder="DEST-001"
+                value={destinationForm.destinationCode}
+                onChange={e => setDestinationForm({...destinationForm, destinationCode: e.target.value.toUpperCase()})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold uppercase disabled:bg-slate-150 focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-500 uppercase">Destination / Plant Name *</label>
+              <input 
+                type="text" 
+                required
+                placeholder="Pune Plant Bay 2"
+                value={destinationForm.destinationName}
+                onChange={e => setDestinationForm({...destinationForm, destinationName: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase">Destination Site / Address Details</label>
+            <input 
+              type="text" 
+              placeholder="Plot 42, MIDC Industrial Area, Pune"
+              value={destinationForm.location}
+              onChange={e => setDestinationForm({...destinationForm, location: e.target.value})}
+              className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-500">Drop-off Contact Person</label>
+              <input 
+                type="text" 
+                placeholder="Receiving Supervisor"
+                value={destinationForm.contactPerson}
+                onChange={e => setDestinationForm({...destinationForm, contactPerson: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-500">Contact Phone Number</label>
+              <input 
+                type="text" 
+                placeholder="9123456780"
+                value={destinationForm.phone}
+                onChange={e => setDestinationForm({...destinationForm, phone: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-500 uppercase">Status</label>
+            <div className="flex gap-4 mt-2">
+              <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                <input 
+                  type="radio" 
+                  checked={destinationForm.status === 'Active'} 
+                  onChange={() => setDestinationForm({...destinationForm, status: 'Active'})} 
+                  className="w-4 h-4 text-blue-600"
+                /> Active
+              </label>
+              <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                <input 
+                  type="radio" 
+                  checked={destinationForm.status === 'Inactive'} 
+                  onChange={() => setDestinationForm({...destinationForm, status: 'Inactive'})} 
+                  className="w-4 h-4 text-blue-600"
+                /> Inactive
+              </label>
+            </div>
+          </div>
+        </div>
+      );
+    }
     return null;
   };
 
@@ -1005,6 +1221,16 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
   const filteredDrivers = drivers.filter(d => 
     d.driverName.toLowerCase().includes(searchQuery.toLowerCase()) ||
     d.licenseNumber.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+  const filteredSources = sources.filter(s => 
+    s.sourceName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    s.sourceCode.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    (s.location && s.location.toLowerCase().includes(searchQuery.toLowerCase()))
+  );
+  const filteredDestinations = destinations.filter(dst => 
+    dst.destinationName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    dst.destinationCode.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    (dst.location && dst.location.toLowerCase().includes(searchQuery.toLowerCase()))
   );
 
   return (
@@ -1048,6 +1274,18 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
             className={`px-3.5 py-1.5 text-xs font-black rounded-lg transition-all flex items-center gap-1.5 ${activeTab === 'drivers' ? 'bg-[#F97316] text-white border-2 border-slate-950 shadow-[2px_2px_0px_#000] translate-y-[-1px]' : 'text-slate-700 hover:text-slate-950 hover:bg-slate-350'}`}
           >
             <UserSquare2 className="w-3.5 h-3.5" /> Drivers
+          </button>
+          <button 
+            onClick={() => { setActiveTab('sources'); setSearchQuery(''); }}
+            className={`px-3.5 py-1.5 text-xs font-black rounded-lg transition-all flex items-center gap-1.5 ${activeTab === 'sources' ? 'bg-[#F97316] text-white border-2 border-slate-950 shadow-[2px_2px_0px_#000] translate-y-[-1px]' : 'text-slate-700 hover:text-slate-950 hover:bg-slate-350'}`}
+          >
+            <MapPin className="w-3.5 h-3.5" /> Sources
+          </button>
+          <button 
+            onClick={() => { setActiveTab('destinations'); setSearchQuery(''); }}
+            className={`px-3.5 py-1.5 text-xs font-black rounded-lg transition-all flex items-center gap-1.5 ${activeTab === 'destinations' ? 'bg-[#F97316] text-white border-2 border-slate-950 shadow-[2px_2px_0px_#000] translate-y-[-1px]' : 'text-slate-700 hover:text-slate-950 hover:bg-slate-350'}`}
+          >
+            <Navigation className="w-3.5 h-3.5" /> Destinations
           </button>
         </div>
       </div>
@@ -1345,6 +1583,94 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
                         <td className="py-3.5 px-5 text-right space-x-1.5">
                           <button onClick={() => openEditModal(d)} className="p-1.5 text-slate-700 hover:text-blue-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors"><Edit2 className="w-3.5 h-3.5" /></button>
                           <button onClick={() => handleDelete(d.id || d.licenseNumber)} className="p-1.5 text-slate-700 hover:text-red-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            )}
+
+            {/* Tab 6: Sources */}
+            {activeTab === 'sources' && (
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-slate-50 border-b-2 border-slate-950 font-black text-slate-900 uppercase font-mono text-[10px] tracking-wider">
+                  <tr>
+                    <th className="py-3 px-5">Source Code</th>
+                    <th className="py-3 px-5">Source / Origin Name</th>
+                    <th className="py-3 px-5">Location / Yard</th>
+                    <th className="py-3 px-5">Contact Person</th>
+                    <th className="py-3 px-5">Phone</th>
+                    <th className="py-3 px-5">Status</th>
+                    <th className="py-3 px-5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y-2 divide-slate-100 font-bold text-slate-900">
+                  {filteredSources.length === 0 ? (
+                    <tr><td colSpan={7} className="py-8 text-center text-slate-400 italic font-bold">No source records found</td></tr>
+                  ) : (
+                    filteredSources.map((s, index) => (
+                      <tr key={s.id || index} className="hover:bg-slate-50">
+                        <td className="py-3.5 px-5 font-mono font-black text-slate-950">{s.sourceCode}</td>
+                        <td className="py-3.5 px-5 font-black text-slate-950 flex items-center gap-2">
+                          <MapPin className="w-3.5 h-3.5 text-orange-600 shrink-0" />
+                          <span>{s.sourceName}</span>
+                        </td>
+                        <td className="py-3.5 px-5 text-slate-600">{s.location || 'N/A'}</td>
+                        <td className="py-3.5 px-5 text-slate-600">{s.contactPerson || 'N/A'}</td>
+                        <td className="py-3.5 px-5 font-mono text-slate-600">{s.phone || 'N/A'}</td>
+                        <td className="py-3.5 px-5">
+                          <span className={`inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full border-2 border-slate-950 ${s.status === 'Active' ? 'bg-emerald-100 text-emerald-950' : 'bg-slate-100 text-slate-500'}`}>
+                            {s.status.toUpperCase()}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-5 text-right space-x-1.5">
+                          <button onClick={() => openEditModal(s)} className="p-1.5 text-slate-700 hover:text-blue-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors"><Edit2 className="w-3.5 h-3.5" /></button>
+                          <button onClick={() => handleDelete(s.id)} className="p-1.5 text-slate-700 hover:text-red-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            )}
+
+            {/* Tab 7: Destinations */}
+            {activeTab === 'destinations' && (
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-slate-50 border-b-2 border-slate-950 font-black text-slate-900 uppercase font-mono text-[10px] tracking-wider">
+                  <tr>
+                    <th className="py-3 px-5">Destination Code</th>
+                    <th className="py-3 px-5">Destination / Plant Name</th>
+                    <th className="py-3 px-5">Location / Address</th>
+                    <th className="py-3 px-5">Contact Person</th>
+                    <th className="py-3 px-5">Phone</th>
+                    <th className="py-3 px-5">Status</th>
+                    <th className="py-3 px-5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y-2 divide-slate-100 font-bold text-slate-900">
+                  {filteredDestinations.length === 0 ? (
+                    <tr><td colSpan={7} className="py-8 text-center text-slate-400 italic font-bold">No destination records found</td></tr>
+                  ) : (
+                    filteredDestinations.map((dst, index) => (
+                      <tr key={dst.id || index} className="hover:bg-slate-50">
+                        <td className="py-3.5 px-5 font-mono font-black text-slate-950">{dst.destinationCode}</td>
+                        <td className="py-3.5 px-5 font-black text-slate-950 flex items-center gap-2">
+                          <Navigation className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                          <span>{dst.destinationName}</span>
+                        </td>
+                        <td className="py-3.5 px-5 text-slate-600">{dst.location || 'N/A'}</td>
+                        <td className="py-3.5 px-5 text-slate-600">{dst.contactPerson || 'N/A'}</td>
+                        <td className="py-3.5 px-5 font-mono text-slate-600">{dst.phone || 'N/A'}</td>
+                        <td className="py-3.5 px-5">
+                          <span className={`inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full border-2 border-slate-950 ${dst.status === 'Active' ? 'bg-emerald-100 text-emerald-950' : 'bg-slate-100 text-slate-500'}`}>
+                            {dst.status.toUpperCase()}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-5 text-right space-x-1.5">
+                          <button onClick={() => openEditModal(dst)} className="p-1.5 text-slate-700 hover:text-blue-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors"><Edit2 className="w-3.5 h-3.5" /></button>
+                          <button onClick={() => handleDelete(dst.id)} className="p-1.5 text-slate-700 hover:text-red-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
                         </td>
                       </tr>
                     ))

@@ -1,9 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Settings, Radio, Building2, ShieldCheck, Check, AlertTriangle, RefreshCw, Sliders, Camera, Video, Printer
+  Settings, Radio, Building2, ShieldCheck, Check, AlertTriangle, RefreshCw, Sliders, Camera, Video, Printer, GitBranch, Layers
 } from 'lucide-react';
 import { api } from '../utils/api';
-import { WeighingControllerSettings, SystemSettings, UserDefinedFieldConfig, PrintFormatSettings } from '../types';
+import { 
+  WeighingControllerSettings, SystemSettings, UserDefinedFieldConfig, PrintFormatSettings,
+  WeighingProcessConfig, DEFAULT_WEIGHING_PROCESSES, WeighingType
+} from '../types';
 import CCTVSettingsCard from './CCTVSettingsCard';
 import PrintDesignerCard from './PrintDesignerCard';
 import { DEFAULT_PRINT_SETTINGS } from './TicketTemplate';
@@ -80,8 +83,11 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
   // Printout Designer State
   const [printFormat, setPrintFormat] = useState<PrintFormatSettings>(DEFAULT_PRINT_SETTINGS);
 
+  // Weighing Process Configuration State
+  const [weighingProcesses, setWeighingProcesses] = useState<WeighingProcessConfig[]>(DEFAULT_WEIGHING_PROCESSES);
+
   // Tab selector state
-  const [activeTab, setActiveTab] = useState<'all' | 'print_designer' | 'cctv' | 'controller' | 'branding' | 'udf'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'print_designer' | 'cctv' | 'process' | 'controller' | 'branding' | 'udf'>('all');
 
   // Fetch current configs
   const loadSettings = async () => {
@@ -135,6 +141,16 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
           ...DEFAULT_PRINT_SETTINGS,
           ...sys.printFormat
         });
+      }
+
+      if (sys.weighingProcesses && Array.isArray(sys.weighingProcesses) && sys.weighingProcesses.length > 0) {
+        const merged = DEFAULT_WEIGHING_PROCESSES.map(def => {
+          const existing = sys.weighingProcesses?.find(p => p.id === def.id);
+          return existing ? existing : def;
+        });
+        setWeighingProcesses(merged);
+      } else {
+        setWeighingProcesses(DEFAULT_WEIGHING_PROCESSES);
       }
 
       setSimWeight(scale.weight);
@@ -392,6 +408,33 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
     }
   };
 
+  // Save Weighing Process Configurations (Enable/Disable and Weighing Type: Single/Standard)
+  const handleSaveWeighingProcesses = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!hasWritePrivilege()) {
+      alert('Access Denied: Settings modification rules apply.');
+      return;
+    }
+    setLoading(true);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const current = await api.getSystemSettings();
+      await api.saveSystemSettings({
+        ...current,
+        weighingProcesses
+      });
+      setSuccessMsg('Weighing Process Configurations saved successfully!');
+      onSettingsSaved();
+      setTimeout(() => setSuccessMsg(''), 4000);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to save weighing process configurations.');
+      setTimeout(() => setErrorMsg(''), 5000);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   // Simulation weights adjustment
   const handleSimWeightChange = async (weight: number) => {
     setSimWeight(weight);
@@ -443,7 +486,8 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
       <div className="flex flex-wrap items-center gap-2 p-2 bg-slate-100 border-2 border-slate-950 rounded-xl shadow-[2px_2px_0px_#000]">
         {[
           { id: 'all', label: 'All Settings', icon: Settings },
-          { id: 'print_designer', label: 'Docket & Printout Designer', icon: Printer, highlight: true },
+          { id: 'process', label: 'Weighing Processes', icon: GitBranch, highlight: true },
+          { id: 'print_designer', label: 'Docket & Printout Designer', icon: Printer, highlight: false },
           { id: 'cctv', label: 'IP CCTV Cameras', icon: Camera, highlight: false },
           { id: 'controller', label: 'Controller & Scale', icon: Radio },
           { id: 'branding', label: 'Company & Docket', icon: Building2 },
@@ -1244,6 +1288,215 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
           )}
         </form>
       </div>
+      )}
+
+      {/* WEIGHING PROCESS CONFIGURATION SECTION */}
+      {(activeTab === 'all' || activeTab === 'process') && (
+        <div className="bento-card p-6 bg-white border-2 border-slate-950 rounded-xl shadow-[4px_4px_0px_#000]">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b-2 border-slate-950 mb-6">
+            <div className="flex items-center gap-3">
+              <div className="p-3 bg-orange-100 border-2 border-slate-950 rounded-lg text-[#F97316]">
+                <GitBranch className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="font-mono font-black text-sm uppercase tracking-wider text-slate-900">
+                  Weighing Process Configuration
+                </h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  Define which weighing processes are available at the Weighing Terminal and configure their workflow type (Single vs Standard).
+                </p>
+              </div>
+            </div>
+
+            {hasWritePrivilege() && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWeighingProcesses(prev => prev.map(p => ({ ...p, enabled: true })));
+                  }}
+                  className="px-3 py-1.5 text-[10px] font-mono font-black uppercase tracking-wider bg-emerald-50 text-emerald-800 border-2 border-emerald-600 rounded-lg hover:bg-emerald-100 transition-colors"
+                >
+                  Enable All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setWeighingProcesses(DEFAULT_WEIGHING_PROCESSES);
+                  }}
+                  className="px-3 py-1.5 text-[10px] font-mono font-black uppercase tracking-wider bg-slate-100 text-slate-800 border-2 border-slate-950 rounded-lg hover:bg-slate-200 transition-colors"
+                >
+                  Reset Defaults
+                </button>
+              </div>
+            )}
+          </div>
+
+          <form onSubmit={handleSaveWeighingProcesses} className="space-y-6">
+            <div className="overflow-x-auto border-2 border-slate-950 rounded-xl">
+              <table className="w-full text-left border-collapse bg-white font-sans text-xs">
+                <thead>
+                  <tr className="bg-slate-950 text-white font-mono text-[10px] uppercase tracking-wider">
+                    <th className="py-3 px-4 w-28 text-center border-r border-slate-800">Status</th>
+                    <th className="py-3 px-4 w-44 border-r border-slate-800">Process Name</th>
+                    <th className="py-3 px-4 border-r border-slate-800">Description & Operational Scope</th>
+                    <th className="py-3 px-4 w-72">Weighing Type Selection</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y-2 divide-slate-100 font-medium">
+                  {weighingProcesses.map((proc, index) => {
+                    const isEnabled = proc.enabled;
+                    return (
+                      <tr 
+                        key={proc.id} 
+                        className={`transition-colors ${isEnabled ? 'bg-white hover:bg-orange-50/30' : 'bg-slate-50/60 opacity-60'}`}
+                      >
+                        {/* 1. ENABLE / DISABLE CHECKBOX */}
+                        <td className="py-3 px-4 text-center border-r border-slate-200">
+                          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
+                            <input
+                              type="checkbox"
+                              checked={proc.enabled}
+                              onChange={e => {
+                                const updated = [...weighingProcesses];
+                                updated[index] = { ...updated[index], enabled: e.target.checked };
+                                setWeighingProcesses(updated);
+                              }}
+                              className="rounded border-slate-950 text-[#F97316] focus:ring-[#F97316] h-5 w-5 border-2 cursor-pointer"
+                            />
+                            <span className={`text-[10px] font-mono font-black uppercase px-2 py-0.5 rounded border ${
+                              isEnabled 
+                                ? 'bg-emerald-100 text-emerald-800 border-emerald-400' 
+                                : 'bg-slate-200 text-slate-600 border-slate-300'
+                            }`}>
+                              {isEnabled ? 'Enabled' : 'Disabled'}
+                            </span>
+                          </label>
+                        </td>
+
+                        {/* 2. PROCESS NAME */}
+                        <td className="py-3 px-4 border-r border-slate-200">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-black text-slate-950 text-sm">
+                              {proc.name}
+                            </span>
+                            {proc.name === 'Tare Update' && (
+                              <span className="text-[9px] font-mono font-black px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
+                                Calibration
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[10px] font-mono text-slate-500">ID: {proc.id}</span>
+                        </td>
+
+                        {/* 3. DESCRIPTION */}
+                        <td className="py-3 px-4 border-r border-slate-200">
+                          <p className="text-xs text-slate-700 leading-relaxed font-sans">
+                            {proc.description}
+                          </p>
+                          <div className="mt-1 text-[10px] font-mono text-slate-500 flex items-center gap-2">
+                            <span>Terminal Visibility:</span>
+                            {isEnabled ? (
+                              <span className="text-emerald-700 font-bold flex items-center gap-1">
+                                <Check className="w-3 h-3 text-emerald-600" /> Active in Terminal
+                              </span>
+                            ) : (
+                              <span className="text-slate-500 font-medium">Hidden from operator</span>
+                            )}
+                          </div>
+                        </td>
+
+                        {/* 4. WEIGHING TYPE SELECTION (SINGLE vs STANDARD) */}
+                        <td className="py-3 px-4">
+                          <div className="space-y-2">
+                            <div className="flex items-center gap-3">
+                              <label className={`flex items-center gap-2 px-3 py-2 rounded-lg border-2 cursor-pointer transition-all ${
+                                proc.weighingType === 'Single'
+                                  ? 'bg-emerald-50 border-emerald-500 text-emerald-950 shadow-sm'
+                                  : 'bg-white border-slate-300 text-slate-700 hover:border-slate-400'
+                              }`}>
+                                <input
+                                  type="radio"
+                                  name={`weighingType_${proc.id}`}
+                                  value="Single"
+                                  checked={proc.weighingType === 'Single'}
+                                  onChange={() => {
+                                    const updated = [...weighingProcesses];
+                                    updated[index] = { ...updated[index], weighingType: 'Single' };
+                                    setWeighingProcesses(updated);
+                                  }}
+                                  className="text-emerald-600 focus:ring-emerald-500 border-2 border-slate-950"
+                                />
+                                <div className="text-left">
+                                  <div className="text-xs font-mono font-black uppercase">Single</div>
+                                  <div className="text-[9px] text-slate-500 leading-tight">Master Tare Lookup</div>
+                                </div>
+                              </label>
+
+                              <label className={`flex items-center gap-2 px-3 py-2 rounded-lg border-2 cursor-pointer transition-all ${
+                                proc.weighingType === 'Standard'
+                                  ? 'bg-blue-50 border-blue-500 text-blue-950 shadow-sm'
+                                  : 'bg-white border-slate-300 text-slate-700 hover:border-slate-400'
+                              }`}>
+                                <input
+                                  type="radio"
+                                  name={`weighingType_${proc.id}`}
+                                  value="Standard"
+                                  checked={proc.weighingType === 'Standard'}
+                                  onChange={() => {
+                                    const updated = [...weighingProcesses];
+                                    updated[index] = { ...updated[index], weighingType: 'Standard' };
+                                    setWeighingProcesses(updated);
+                                  }}
+                                  className="text-blue-600 focus:ring-blue-500 border-2 border-slate-950"
+                                />
+                                <div className="text-left">
+                                  <div className="text-xs font-mono font-black uppercase">Standard</div>
+                                  <div className="text-[9px] text-slate-500 leading-tight">1st & 2nd Weight</div>
+                                </div>
+                              </label>
+                            </div>
+
+                            <div className="text-[10px] text-slate-500 font-mono">
+                              {proc.weighingType === 'Single' 
+                                ? '• Completes ticket immediately using vehicle tare record.' 
+                                : '• Saves 1st weight to queue; completes on 2nd weight return.'}
+                            </div>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="p-4 bg-orange-50 border-2 border-orange-200 rounded-xl flex items-start gap-3">
+              <Layers className="w-5 h-5 text-orange-600 shrink-0 mt-0.5" />
+              <div className="text-xs text-orange-950 space-y-1">
+                <span className="font-bold">Operational Note:</span>
+                <p>
+                  Only processes marked as <span className="font-bold text-emerald-800">Enabled</span> above will be available in the 
+                  <span className="font-bold"> "Weighing Process"</span> dropdown on the Weighing Terminal screen. When an operator selects a process, 
+                  the terminal will automatically follow the configured Weighing Type (Single or Standard).
+                </p>
+              </div>
+            </div>
+
+            {hasWritePrivilege() && (
+              <div className="pt-4 border-t-2 border-slate-950 flex justify-end">
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="bento-btn-primary px-6 py-3 text-xs font-black uppercase tracking-wider font-mono flex items-center gap-2"
+                >
+                  <Check className="w-4 h-4" />
+                  Save Weighing Process Configuration
+                </button>
+              </div>
+            )}
+          </form>
+        </div>
       )}
 
     </div>

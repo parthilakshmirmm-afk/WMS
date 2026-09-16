@@ -71,6 +71,18 @@ export const api = {
   updateDriver: (id: string, body: any) => request<any>(`/api/drivers/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   deleteDriver: (id: string) => request<any>(`/api/drivers/${id}`, { method: 'DELETE' }),
 
+  // Sources Master
+  getSources: () => request<any[]>('/api/sources'),
+  addSource: (body: any) => request<any>('/api/sources', { method: 'POST', body: JSON.stringify(body) }),
+  updateSource: (id: string, body: any) => request<any>(`/api/sources/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  deleteSource: (id: string) => request<any>(`/api/sources/${id}`, { method: 'DELETE' }),
+
+  // Destinations Master
+  getDestinations: () => request<any[]>('/api/destinations'),
+  addDestination: (body: any) => request<any>('/api/destinations', { method: 'POST', body: JSON.stringify(body) }),
+  updateDestination: (id: string, body: any) => request<any>(`/api/destinations/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  deleteDestination: (id: string) => request<any>(`/api/destinations/${id}`, { method: 'DELETE' }),
+
   // RFID lookup
   lookupRFID: (tag: string) => request<any>(`/api/rfid/lookup/${encodeURIComponent(tag)}`),
 
@@ -96,6 +108,8 @@ export const api = {
   saveTransaction: (body: any) => request<any>('/api/transactions', { method: 'POST', body: JSON.stringify(body) }),
   cancelTransaction: (id: string, reason: string) => request<any>(`/api/transactions/${id}/cancel`, { method: 'PUT', body: JSON.stringify({ reason }) }),
   getPendingTransactions: () => request<any[]>('/api/transactions/pending'),
+  tareUpdate: (body: { vehicleNumber: string; capturedWeight: number; remarks?: string }) => 
+    request<{ success: boolean; vehicle: any; oldTare: number; newTare: number; message: string }>('/api/tare-update', { method: 'POST', body: JSON.stringify(body) }),
 
   // System Settings
   getSystemSettings: () => request<any>('/api/system-settings'),

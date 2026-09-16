@@ -426,6 +426,133 @@ app.delete('/api/drivers/:id', (req: Request, res: Response) => {
 });
 
 // ==========================================
+// 5B. SOURCE AND DESTINATION MASTER CRUD
+// ==========================================
+app.get('/api/sources', (req: Request, res: Response) => {
+  res.json(DB.getSources());
+});
+
+app.post('/api/sources', (req: Request, res: Response) => {
+  const sources = DB.getSources();
+  const newSource = { id: `src_${Date.now()}`, ...req.body };
+
+  if (!newSource.sourceCode || !newSource.sourceName) {
+    res.status(400).json({ error: 'Source Code and Name are required' });
+    return;
+  }
+
+  if (sources.some(s => s.sourceCode.toLowerCase() === newSource.sourceCode.toLowerCase())) {
+    res.status(400).json({ error: 'Source Code already exists' });
+    return;
+  }
+
+  sources.push(newSource);
+  DB.saveSources(sources);
+  logSystemAction(req, 'Create Source', 'Master Data', `Added source ${newSource.sourceName}`);
+  res.json(newSource);
+});
+
+app.put('/api/sources/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const sources = DB.getSources();
+  const idx = sources.findIndex(s => s.id === id);
+
+  if (idx === -1) {
+    res.status(404).json({ error: 'Source not found' });
+    return;
+  }
+
+  const updatedSource = { ...sources[idx], ...req.body };
+  if (sources.some(s => s.id !== id && s.sourceCode.toLowerCase() === updatedSource.sourceCode.toLowerCase())) {
+    res.status(400).json({ error: 'Source Code already in use' });
+    return;
+  }
+
+  sources[idx] = updatedSource;
+  DB.saveSources(sources);
+  logSystemAction(req, 'Update Source', 'Master Data', `Updated source ${updatedSource.sourceName}`);
+  res.json(updatedSource);
+});
+
+app.delete('/api/sources/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  let sources = DB.getSources();
+  const source = sources.find(s => s.id === id);
+
+  if (!source) {
+    res.status(404).json({ error: 'Source not found' });
+    return;
+  }
+
+  sources = sources.filter(s => s.id !== id);
+  DB.saveSources(sources);
+  logSystemAction(req, 'Delete Source', 'Master Data', `Deleted source ${source.sourceName}`);
+  res.json({ success: true });
+});
+
+app.get('/api/destinations', (req: Request, res: Response) => {
+  res.json(DB.getDestinations());
+});
+
+app.post('/api/destinations', (req: Request, res: Response) => {
+  const destinations = DB.getDestinations();
+  const newDestination = { id: `dst_${Date.now()}`, ...req.body };
+
+  if (!newDestination.destinationCode || !newDestination.destinationName) {
+    res.status(400).json({ error: 'Destination Code and Name are required' });
+    return;
+  }
+
+  if (destinations.some(d => d.destinationCode.toLowerCase() === newDestination.destinationCode.toLowerCase())) {
+    res.status(400).json({ error: 'Destination Code already exists' });
+    return;
+  }
+
+  destinations.push(newDestination);
+  DB.saveDestinations(destinations);
+  logSystemAction(req, 'Create Destination', 'Master Data', `Added destination ${newDestination.destinationName}`);
+  res.json(newDestination);
+});
+
+app.put('/api/destinations/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const destinations = DB.getDestinations();
+  const idx = destinations.findIndex(d => d.id === id);
+
+  if (idx === -1) {
+    res.status(404).json({ error: 'Destination not found' });
+    return;
+  }
+
+  const updatedDestination = { ...destinations[idx], ...req.body };
+  if (destinations.some(d => d.id !== id && d.destinationCode.toLowerCase() === updatedDestination.destinationCode.toLowerCase())) {
+    res.status(400).json({ error: 'Destination Code already in use' });
+    return;
+  }
+
+  destinations[idx] = updatedDestination;
+  DB.saveDestinations(destinations);
+  logSystemAction(req, 'Update Destination', 'Master Data', `Updated destination ${updatedDestination.destinationName}`);
+  res.json(updatedDestination);
+});
+
+app.delete('/api/destinations/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  let destinations = DB.getDestinations();
+  const destination = destinations.find(d => d.id === id);
+
+  if (!destination) {
+    res.status(404).json({ error: 'Destination not found' });
+    return;
+  }
+
+  destinations = destinations.filter(d => d.id !== id);
+  DB.saveDestinations(destinations);
+  logSystemAction(req, 'Delete Destination', 'Master Data', `Deleted destination ${destination.destinationName}`);
+  res.json({ success: true });
+});
+
+// ==========================================
 // 6. RFID LOOKUP ENGINE
 // ==========================================
 app.get('/api/rfid/lookup/:tag', (req: Request, res: Response) => {
@@ -483,6 +610,7 @@ app.post('/api/transactions', async (req: Request, res: Response) => {
     vehicleNumber, rfidTag, customerName, materialName, transporterName, 
     driverName, processType, capturedWeight, remarks, entryImagePath, exitImagePath,
     source, destination, udf1, udf2, udf3, udf4, udf5, udf6, udf7,
+    weighingProcess,
     isStable, weightStatus
   } = req.body;
 
@@ -535,6 +663,7 @@ app.post('/api/transactions', async (req: Request, res: Response) => {
 
     const completedTx: WeighmentTransaction = {
       ...txs[existingIdx],
+      weighingProcess: weighingProcess || txs[existingIdx].weighingProcess || 'Standard',
       secondWeight: secondWeightVal,
       netWeight: netWeightVal,
       secondWeightTime: new Date().toISOString(),
@@ -617,6 +746,7 @@ app.post('/api/transactions', async (req: Request, res: Response) => {
       transporterName: transporterName || '',
       driverName: driverName || '',
       processType: 'Single',
+      weighingProcess: weighingProcess || 'Single',
       firstWeight: capturedWeight, // Storing the captured single weight as firstWeight
       netWeight: netWeightVal,
       firstWeightTime: new Date().toISOString(),
@@ -670,6 +800,7 @@ app.post('/api/transactions', async (req: Request, res: Response) => {
       transporterName: transporterName || '',
       driverName: driverName || '',
       processType: 'Standard',
+      weighingProcess: weighingProcess || 'Standard',
       firstWeight: capturedWeight,
       netWeight: 0,
       firstWeightTime: new Date().toISOString(),

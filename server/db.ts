@@ -2,9 +2,9 @@ import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
 import { 
-  User, Role, Vehicle, Customer, Material, Transporter, Driver, 
+  User, Role, Vehicle, Customer, Material, Transporter, Driver, Source, Destination,
   WeighmentTransaction, WeighingControllerSettings, SystemSettings, AuditLog,
-  CameraConfig, CCTVSettings
+  CameraConfig, CCTVSettings, DEFAULT_WEIGHING_PROCESSES
 } from '../src/types';
 
 const DATA_DIR = path.join(process.cwd(), 'data');
@@ -28,6 +28,8 @@ interface DBState {
   materials: Material[];
   transporters: Transporter[];
   drivers: Driver[];
+  sources: Source[];
+  destinations: Destination[];
   weighment_transactions: WeighmentTransaction[];
   weighing_controller_settings: WeighingControllerSettings;
   cctv_settings: CCTVSettings;
@@ -43,8 +45,9 @@ const DEFAULT_STATE: DBState = {
       description: 'System administrator with full system controls and privilege assignments',
       privileges: [
         'view_dashboard', 'manage_vehicles', 'manage_customers', 'manage_materials',
-        'manage_transporters', 'manage_drivers', 'create_transaction', 'edit_transaction',
-        'delete_transaction', 'view_reports', 'export_reports', 'change_settings', 'manage_users'
+        'manage_transporters', 'manage_drivers', 'manage_sources', 'manage_destinations',
+        'create_transaction', 'edit_transaction', 'delete_transaction', 'view_reports',
+        'export_reports', 'change_settings', 'manage_users'
       ]
     },
     {
@@ -53,8 +56,8 @@ const DEFAULT_STATE: DBState = {
       description: 'Supervises operations, manages master data, views reports, and can edit transactions',
       privileges: [
         'view_dashboard', 'manage_vehicles', 'manage_customers', 'manage_materials',
-        'manage_transporters', 'manage_drivers', 'create_transaction', 'edit_transaction',
-        'view_reports', 'export_reports'
+        'manage_transporters', 'manage_drivers', 'manage_sources', 'manage_destinations',
+        'create_transaction', 'edit_transaction', 'view_reports', 'export_reports'
       ]
     },
     {
@@ -106,6 +109,16 @@ const DEFAULT_STATE: DBState = {
     { id: 'd2', driverName: 'Mohammad Ali', mobileNumber: '9223344556', licenseNumber: 'MH-1420210342', transporterName: 'National Goods Transport', status: 'Active' },
     { id: 'd3', driverName: 'Rajesh Patil', mobileNumber: '9334455667', licenseNumber: 'KA-0320180491', transporterName: 'LogiExpress Carriers', status: 'Active' }
   ],
+  sources: [
+    { id: 'src_1', sourceCode: 'SRC-001', sourceName: 'Plant Yard 1', location: 'Industrial Zone A, Gate 3', contactPerson: 'Rajesh Kumar', phone: '9876543210', status: 'Active' },
+    { id: 'src_2', sourceCode: 'SRC-002', sourceName: 'Quarry Mine Alpha', location: 'Mining Ridge Sector 4', contactPerson: 'Amit Patel', phone: '9876543211', status: 'Active' },
+    { id: 'src_3', sourceCode: 'SRC-003', sourceName: 'Central Raw Material Warehouse', location: 'Logistics Hub Bay 12', contactPerson: 'Suresh Rao', phone: '9876543212', status: 'Active' }
+  ],
+  destinations: [
+    { id: 'dst_1', destinationCode: 'DST-001', destinationName: 'Customer Site - Jamshedpur Works', location: 'Tata Steel Complex, Jamshedpur', contactPerson: 'Manoj Verma', phone: '9876543220', status: 'Active' },
+    { id: 'dst_2', destinationCode: 'DST-002', destinationName: 'Coastal Port Terminal 2', location: 'Docking Berth 7, Paradip Port', contactPerson: 'Vikram Singh', phone: '9876543221', status: 'Active' },
+    { id: 'dst_3', destinationCode: 'DST-003', destinationName: 'Domestic Processing Depot', location: 'Plot 45, MIDC Industrial Area', contactPerson: 'Sunil Nair', phone: '9876543222', status: 'Active' }
+  ],
   weighment_transactions: [
     {
       id: 'tx_1',
@@ -117,6 +130,7 @@ const DEFAULT_STATE: DBState = {
       transporterName: 'LogiExpress Carriers',
       driverName: 'Harpreet Singh',
       processType: 'Standard',
+      weighingProcess: 'Inbound',
       firstWeight: 24500,
       secondWeight: 8500,
       netWeight: 16000,
@@ -138,6 +152,7 @@ const DEFAULT_STATE: DBState = {
       transporterName: 'National Goods Transport',
       driverName: 'Mohammad Ali',
       processType: 'Single',
+      weighingProcess: 'Single',
       firstWeight: 32400,
       netWeight: 21200,
       firstWeightTime: '2026-07-06T11:45:00.000Z',
@@ -156,6 +171,7 @@ const DEFAULT_STATE: DBState = {
       transporterName: 'LogiExpress Carriers',
       driverName: 'Rajesh Patil',
       processType: 'Standard',
+      weighingProcess: 'Purchase',
       firstWeight: 18900,
       firstWeightTime: '2026-07-06T14:20:00.000Z',
       netWeight: 0,
@@ -221,7 +237,8 @@ const DEFAULT_STATE: DBState = {
       headerSubtitle: 'Certified Weighment & Dispatch Ticket',
       termsAndConditions: 'Goods once weighed and dispatched cannot be re-weighed without authorization. Drivers must check tare/gross before leaving scale.',
       signatureTitles: ['Weighbridge Operator', 'Driver Signature', 'Security / Gate Clearance']
-    }
+    },
+    weighingProcesses: DEFAULT_WEIGHING_PROCESSES
   },
   cctv_settings: {
     enabled: true,
@@ -276,9 +293,14 @@ function loadInitialState(): DBState {
       return {
         ...DEFAULT_STATE,
         ...parsed,
+        sources: (parsed.sources && parsed.sources.length > 0) ? parsed.sources : DEFAULT_STATE.sources,
+        destinations: (parsed.destinations && parsed.destinations.length > 0) ? parsed.destinations : DEFAULT_STATE.destinations,
         system_settings: {
           ...DEFAULT_STATE.system_settings,
-          ...(parsed.system_settings || {})
+          ...(parsed.system_settings || {}),
+          weighingProcesses: (parsed.system_settings?.weighingProcesses && parsed.system_settings.weighingProcesses.length > 0) 
+            ? parsed.system_settings.weighingProcesses 
+            : DEFAULT_STATE.system_settings.weighingProcesses
         },
         weighing_controller_settings: {
           ...DEFAULT_STATE.weighing_controller_settings,
@@ -468,6 +490,24 @@ export class DB {
         transporterName VARCHAR(255),
         status VARCHAR(20)
       )`,
+      `CREATE TABLE IF NOT EXISTS sources (
+        id VARCHAR(50) PRIMARY KEY,
+        sourceCode VARCHAR(50) UNIQUE NOT NULL,
+        sourceName VARCHAR(255) NOT NULL,
+        location VARCHAR(255),
+        contactPerson VARCHAR(100),
+        phone VARCHAR(50),
+        status VARCHAR(20)
+      )`,
+      `CREATE TABLE IF NOT EXISTS destinations (
+        id VARCHAR(50) PRIMARY KEY,
+        destinationCode VARCHAR(50) UNIQUE NOT NULL,
+        destinationName VARCHAR(255) NOT NULL,
+        location VARCHAR(255),
+        contactPerson VARCHAR(100),
+        phone VARCHAR(50),
+        status VARCHAR(20)
+      )`,
       `CREATE TABLE IF NOT EXISTS weighment_transactions (
         id VARCHAR(50) PRIMARY KEY,
         transactionNo VARCHAR(100) UNIQUE NOT NULL,
@@ -478,6 +518,7 @@ export class DB {
         transporterName VARCHAR(255),
         driverName VARCHAR(255),
         processType VARCHAR(50),
+        weighingProcess VARCHAR(50),
         firstWeight INT,
         secondWeight INT,
         netWeight INT,
@@ -531,7 +572,9 @@ export class DB {
         showTransporter INT,
         showCctv INT,
         accentColor VARCHAR(50),
-        udfConfigs TEXT
+        udfConfigs TEXT,
+        printFormat TEXT,
+        weighingProcesses TEXT
       )`,
       `CREATE TABLE IF NOT EXISTS audit_logs (
         id VARCHAR(50) PRIMARY KEY,
@@ -616,6 +659,24 @@ export class DB {
           transporterName TEXT,
           status TEXT
         )`);
+        sqliteDB?.run(`CREATE TABLE IF NOT EXISTS sources (
+          id TEXT PRIMARY KEY,
+          sourceCode TEXT UNIQUE NOT NULL,
+          sourceName TEXT NOT NULL,
+          location TEXT,
+          contactPerson TEXT,
+          phone TEXT,
+          status TEXT
+        )`);
+        sqliteDB?.run(`CREATE TABLE IF NOT EXISTS destinations (
+          id TEXT PRIMARY KEY,
+          destinationCode TEXT UNIQUE NOT NULL,
+          destinationName TEXT NOT NULL,
+          location TEXT,
+          contactPerson TEXT,
+          phone TEXT,
+          status TEXT
+        )`);
         sqliteDB?.run(`CREATE TABLE IF NOT EXISTS weighment_transactions (
           id TEXT PRIMARY KEY,
           transactionNo TEXT UNIQUE NOT NULL,
@@ -626,6 +687,7 @@ export class DB {
           transporterName TEXT,
           driverName TEXT,
           processType TEXT,
+          weighingProcess TEXT,
           firstWeight INTEGER,
           secondWeight INTEGER,
           netWeight INTEGER,
@@ -679,7 +741,9 @@ export class DB {
           showTransporter INTEGER,
           showCctv INTEGER,
           accentColor TEXT,
-          udfConfigs TEXT
+          udfConfigs TEXT,
+          printFormat TEXT,
+          weighingProcesses TEXT
         )`);
         sqliteDB?.run(`CREATE TABLE IF NOT EXISTS audit_logs (
           id TEXT PRIMARY KEY,
@@ -741,6 +805,36 @@ export class DB {
       // Already exists
     }
 
+    try {
+      await this.run(`ALTER TABLE system_settings ADD COLUMN weighingProcesses TEXT NULL`);
+      console.log(`[Migration] Column "weighingProcesses" added to system_settings.`);
+    } catch (err) {
+      // Already exists
+    }
+
+    try {
+      if (isMySQL) {
+        await this.run(`ALTER TABLE weighment_transactions ADD COLUMN weighingProcess VARCHAR(50) NULL`);
+      } else {
+        await this.run(`ALTER TABLE weighment_transactions ADD COLUMN weighingProcess TEXT NULL`);
+      }
+      console.log(`[Migration] Column "weighingProcess" added to weighment_transactions.`);
+    } catch (err) {
+      // Already exists
+    }
+
+    try {
+      if (isMySQL) {
+        await this.run(`CREATE TABLE IF NOT EXISTS sources (id VARCHAR(50) PRIMARY KEY, sourceCode VARCHAR(50) UNIQUE NOT NULL, sourceName VARCHAR(255) NOT NULL, location VARCHAR(255), contactPerson VARCHAR(100), phone VARCHAR(50), status VARCHAR(20))`);
+        await this.run(`CREATE TABLE IF NOT EXISTS destinations (id VARCHAR(50) PRIMARY KEY, destinationCode VARCHAR(50) UNIQUE NOT NULL, destinationName VARCHAR(255) NOT NULL, location VARCHAR(255), contactPerson VARCHAR(100), phone VARCHAR(50), status VARCHAR(20))`);
+      } else {
+        await this.run(`CREATE TABLE IF NOT EXISTS sources (id TEXT PRIMARY KEY, sourceCode TEXT UNIQUE NOT NULL, sourceName TEXT NOT NULL, location TEXT, contactPerson TEXT, phone TEXT, status TEXT)`);
+        await this.run(`CREATE TABLE IF NOT EXISTS destinations (id TEXT PRIMARY KEY, destinationCode TEXT UNIQUE NOT NULL, destinationName TEXT NOT NULL, location TEXT, contactPerson TEXT, phone TEXT, status TEXT)`);
+      }
+    } catch (err) {
+      // Already exists
+    }
+
     const controllerCols = [
       { name: 'comPort', type: 'TEXT' },
       { name: 'baudRate', type: 'INTEGER' },
@@ -779,8 +873,9 @@ export class DB {
 
       const tables = [
         'roles', 'users', 'vehicles', 'customers', 'materials', 
-        'transporters', 'drivers', 'weighment_transactions', 
-        'weighing_controller_settings', 'system_settings', 'audit_logs'
+        'transporters', 'drivers', 'sources', 'destinations',
+        'weighment_transactions', 'weighing_controller_settings', 
+        'system_settings', 'audit_logs'
       ];
 
       for (const table of tables) {
@@ -829,9 +924,16 @@ export class DB {
       case 'drivers':
         cachedState.drivers = rows;
         break;
+      case 'sources':
+        cachedState.sources = rows;
+        break;
+      case 'destinations':
+        cachedState.destinations = rows;
+        break;
       case 'weighment_transactions':
         cachedState.weighment_transactions = rows.map(r => ({
           ...r,
+          weighingProcess: r.weighingProcess || r.processType || 'Standard',
           isCancelled: r.isCancelled === 1,
           secondWeight: r.secondWeight !== null ? r.secondWeight : undefined,
           secondWeightTime: r.secondWeightTime !== null ? r.secondWeightTime : undefined
@@ -853,7 +955,8 @@ export class DB {
           showCctv: sys.showCctv === 1,
           accentColor: sys.accentColor || 'orange',
           udfConfigs: sys.udfConfigs ? JSON.parse(sys.udfConfigs) : DEFAULT_STATE.system_settings.udfConfigs,
-          printFormat: sys.printFormat ? JSON.parse(sys.printFormat) : DEFAULT_STATE.system_settings.printFormat
+          printFormat: sys.printFormat ? JSON.parse(sys.printFormat) : DEFAULT_STATE.system_settings.printFormat,
+          weighingProcesses: sys.weighingProcesses ? JSON.parse(sys.weighingProcesses) : DEFAULT_STATE.system_settings.weighingProcesses
         };
         break;
       case 'audit_logs':
@@ -900,10 +1003,20 @@ export class DB {
         await this.run(`INSERT INTO drivers (id, driverName, mobileNumber, licenseNumber, transporterName, status) VALUES (?, ?, ?, ?, ?, ?)`, 
           [item.id, item.driverName, item.mobileNumber, item.licenseNumber, item.transporterName, item.status]);
       }
+    } else if (table === 'sources') {
+      for (const item of DEFAULT_STATE.sources) {
+        await this.run(`INSERT INTO sources (id, sourceCode, sourceName, location, contactPerson, phone, status) VALUES (?, ?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.sourceCode, item.sourceName, item.location || null, item.contactPerson || null, item.phone || null, item.status]);
+      }
+    } else if (table === 'destinations') {
+      for (const item of DEFAULT_STATE.destinations) {
+        await this.run(`INSERT INTO destinations (id, destinationCode, destinationName, location, contactPerson, phone, status) VALUES (?, ?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.destinationCode, item.destinationName, item.location || null, item.contactPerson || null, item.phone || null, item.status]);
+      }
     } else if (table === 'weighment_transactions') {
       for (const item of DEFAULT_STATE.weighment_transactions) {
-        await this.run(`INSERT INTO weighment_transactions (id, transactionNo, vehicleNumber, rfidTag, customerName, materialName, transporterName, driverName, processType, firstWeight, secondWeight, netWeight, firstWeightTime, secondWeightTime, status, operatorName, remarks, entryImagePath, exitImagePath, isCancelled, cancelReason, source, destination, udf1, udf2, udf3, udf4, udf5, udf6, udf7) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
-          [item.id, item.transactionNo, item.vehicleNumber, item.rfidTag || null, item.customerName, item.materialName, item.transporterName, item.driverName, item.processType, item.firstWeight, item.secondWeight || null, item.netWeight, item.firstWeightTime, item.secondWeightTime || null, item.status, item.operatorName, item.remarks || null, item.entryImagePath || null, item.exitImagePath || null, item.isCancelled ? 1 : 0, item.cancelReason || null, item.source || null, item.destination || null, item.udf1 || null, item.udf2 || null, item.udf3 || null, item.udf4 || null, item.udf5 || null, item.udf6 || null, item.udf7 || null]);
+        await this.run(`INSERT INTO weighment_transactions (id, transactionNo, vehicleNumber, rfidTag, customerName, materialName, transporterName, driverName, processType, weighingProcess, firstWeight, secondWeight, netWeight, firstWeightTime, secondWeightTime, status, operatorName, remarks, entryImagePath, exitImagePath, isCancelled, cancelReason, source, destination, udf1, udf2, udf3, udf4, udf5, udf6, udf7) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.transactionNo, item.vehicleNumber, item.rfidTag || null, item.customerName, item.materialName, item.transporterName, item.driverName, item.processType, item.weighingProcess || item.processType || 'Standard', item.firstWeight, item.secondWeight || null, item.netWeight, item.firstWeightTime, item.secondWeightTime || null, item.status, item.operatorName, item.remarks || null, item.entryImagePath || null, item.exitImagePath || null, item.isCancelled ? 1 : 0, item.cancelReason || null, item.source || null, item.destination || null, item.udf1 || null, item.udf2 || null, item.udf3 || null, item.udf4 || null, item.udf5 || null, item.udf6 || null, item.udf7 || null]);
       }
     } else if (table === 'weighing_controller_settings') {
       const c = DEFAULT_STATE.weighing_controller_settings;
@@ -930,8 +1043,8 @@ export class DB {
         ]);
     } else if (table === 'system_settings') {
       const s = DEFAULT_STATE.system_settings;
-      await this.run(`INSERT INTO system_settings (id, companyName, weighbridgeName, ticketTitle, ticketFooter, showRfid, showDriver, showTransporter, showCctv, accentColor, udfConfigs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
-        ['sys_1', s.companyName, s.weighbridgeName, s.ticketTitle || null, s.ticketFooter || null, s.showRfid ? 1 : 0, s.showDriver ? 1 : 0, s.showTransporter ? 1 : 0, s.showCctv ? 1 : 0, s.accentColor || 'orange', JSON.stringify(s.udfConfigs || [])]);
+      await this.run(`INSERT INTO system_settings (id, companyName, weighbridgeName, ticketTitle, ticketFooter, showRfid, showDriver, showTransporter, showCctv, accentColor, udfConfigs, printFormat, weighingProcesses) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+        ['sys_1', s.companyName, s.weighbridgeName, s.ticketTitle || null, s.ticketFooter || null, s.showRfid ? 1 : 0, s.showDriver ? 1 : 0, s.showTransporter ? 1 : 0, s.showCctv ? 1 : 0, s.accentColor || 'orange', JSON.stringify(s.udfConfigs || []), JSON.stringify(s.printFormat || {}), JSON.stringify(s.weighingProcesses || DEFAULT_WEIGHING_PROCESSES)]);
     } else if (table === 'audit_logs') {
       for (const item of DEFAULT_STATE.audit_logs) {
         await this.run(`INSERT INTO audit_logs (id, timestamp, username, role, action, module, details) VALUES (?, ?, ?, ?, ?, ?, ?)`, 
@@ -1101,6 +1214,38 @@ export class DB {
     }).catch(err => console.error('[SQL ENGINE] Failed to persist drivers:', err));
   }
 
+  // --- Sources DB Access ---
+  public static getSources() {
+    return cachedState.sources;
+  }
+
+  public static saveSources(sources: Source[]) {
+    cachedState.sources = sources;
+    persistJsonDebounced();
+    this.run('DELETE FROM sources').then(() => {
+      for (const item of sources) {
+        this.run(`INSERT INTO sources (id, sourceCode, sourceName, location, contactPerson, phone, status) VALUES (?, ?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.sourceCode, item.sourceName, item.location || null, item.contactPerson || null, item.phone || null, item.status]);
+      }
+    }).catch(err => console.error('[SQL ENGINE] Failed to persist sources:', err));
+  }
+
+  // --- Destinations DB Access ---
+  public static getDestinations() {
+    return cachedState.destinations;
+  }
+
+  public static saveDestinations(destinations: Destination[]) {
+    cachedState.destinations = destinations;
+    persistJsonDebounced();
+    this.run('DELETE FROM destinations').then(() => {
+      for (const item of destinations) {
+        this.run(`INSERT INTO destinations (id, destinationCode, destinationName, location, contactPerson, phone, status) VALUES (?, ?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.destinationCode, item.destinationName, item.location || null, item.contactPerson || null, item.phone || null, item.status]);
+      }
+    }).catch(err => console.error('[SQL ENGINE] Failed to persist destinations:', err));
+  }
+
   // --- Weighment Transactions DB Access ---
   public static getTransactions() {
     return cachedState.weighment_transactions;
@@ -1111,8 +1256,8 @@ export class DB {
     persistJsonDebounced();
     this.run('DELETE FROM weighment_transactions').then(() => {
       for (const item of txs) {
-        this.run(`INSERT INTO weighment_transactions (id, transactionNo, vehicleNumber, rfidTag, customerName, materialName, transporterName, driverName, processType, firstWeight, secondWeight, netWeight, firstWeightTime, secondWeightTime, status, operatorName, remarks, entryImagePath, exitImagePath, isCancelled, cancelReason, source, destination, udf1, udf2, udf3, udf4, udf5, udf6, udf7) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
-          [item.id, item.transactionNo, item.vehicleNumber, item.rfidTag || null, item.customerName, item.materialName, item.transporterName, item.driverName, item.processType, item.firstWeight, item.secondWeight || null, item.netWeight, item.firstWeightTime, item.secondWeightTime || null, item.status, item.operatorName, item.remarks || null, item.entryImagePath || null, item.exitImagePath || null, item.isCancelled ? 1 : 0, item.cancelReason || null, item.source || null, item.destination || null, item.udf1 || null, item.udf2 || null, item.udf3 || null, item.udf4 || null, item.udf5 || null, item.udf6 || null, item.udf7 || null]);
+        this.run(`INSERT INTO weighment_transactions (id, transactionNo, vehicleNumber, rfidTag, customerName, materialName, transporterName, driverName, processType, weighingProcess, firstWeight, secondWeight, netWeight, firstWeightTime, secondWeightTime, status, operatorName, remarks, entryImagePath, exitImagePath, isCancelled, cancelReason, source, destination, udf1, udf2, udf3, udf4, udf5, udf6, udf7) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.transactionNo, item.vehicleNumber, item.rfidTag || null, item.customerName, item.materialName, item.transporterName, item.driverName, item.processType, item.weighingProcess || item.processType || 'Standard', item.firstWeight, item.secondWeight || null, item.netWeight, item.firstWeightTime, item.secondWeightTime || null, item.status, item.operatorName, item.remarks || null, item.entryImagePath || null, item.exitImagePath || null, item.isCancelled ? 1 : 0, item.cancelReason || null, item.source || null, item.destination || null, item.udf1 || null, item.udf2 || null, item.udf3 || null, item.udf4 || null, item.udf5 || null, item.udf6 || null, item.udf7 || null]);
       }
     }).catch(err => console.error('[SQL ENGINE] Failed to persist transactions:', err));
   }
@@ -1159,10 +1304,10 @@ export class DB {
     cachedState.system_settings = settings;
     persistJsonDebounced();
     this.run('DELETE FROM system_settings').then(() => {
-      this.run(`INSERT INTO system_settings (id, companyName, weighbridgeName, ticketTitle, ticketFooter, showRfid, showDriver, showTransporter, showCctv, accentColor, udfConfigs, printFormat) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
-        ['sys_1', settings.companyName, settings.weighbridgeName, settings.ticketTitle || null, settings.ticketFooter || null, settings.showRfid ? 1 : 0, settings.showDriver ? 1 : 0, settings.showTransporter ? 1 : 0, settings.showCctv ? 1 : 0, settings.accentColor || 'orange', JSON.stringify(settings.udfConfigs || []), JSON.stringify(settings.printFormat || {})])
+      this.run(`INSERT INTO system_settings (id, companyName, weighbridgeName, ticketTitle, ticketFooter, showRfid, showDriver, showTransporter, showCctv, accentColor, udfConfigs, printFormat, weighingProcesses) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+        ['sys_1', settings.companyName, settings.weighbridgeName, settings.ticketTitle || null, settings.ticketFooter || null, settings.showRfid ? 1 : 0, settings.showDriver ? 1 : 0, settings.showTransporter ? 1 : 0, settings.showCctv ? 1 : 0, settings.accentColor || 'orange', JSON.stringify(settings.udfConfigs || []), JSON.stringify(settings.printFormat || {}), JSON.stringify(settings.weighingProcesses || DEFAULT_WEIGHING_PROCESSES)])
         .catch(() => {
-          // Fallback if printFormat column hasn't migrated yet
+          // Fallback if schema hasn't migrated yet
           this.run(`INSERT INTO system_settings (id, companyName, weighbridgeName, ticketTitle, ticketFooter, showRfid, showDriver, showTransporter, showCctv, accentColor, udfConfigs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
             ['sys_1', settings.companyName, settings.weighbridgeName, settings.ticketTitle || null, settings.ticketFooter || null, settings.showRfid ? 1 : 0, settings.showDriver ? 1 : 0, settings.showTransporter ? 1 : 0, settings.showCctv ? 1 : 0, settings.accentColor || 'orange', JSON.stringify(settings.udfConfigs || [])]);
         });

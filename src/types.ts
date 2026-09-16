@@ -74,6 +74,59 @@ export interface Driver {
   status: 'Active' | 'Inactive';
 }
 
+export interface Source {
+  id: string;
+  sourceCode: string;
+  sourceName: string;
+  location?: string;
+  contactPerson?: string;
+  phone?: string;
+  status: 'Active' | 'Inactive';
+}
+
+export interface Destination {
+  id: string;
+  destinationCode: string;
+  destinationName: string;
+  location?: string;
+  contactPerson?: string;
+  phone?: string;
+  status: 'Active' | 'Inactive';
+}
+
+export type WeighingProcessName = 
+  | 'Single' 
+  | 'Inbound' 
+  | 'Outbound' 
+  | 'Purchase' 
+  | 'Sale' 
+  | 'Cash' 
+  | 'Credit' 
+  | 'Public' 
+  | 'Tare Update';
+
+export type WeighingType = 'Single' | 'Standard';
+
+export interface WeighingProcessConfig {
+  id: WeighingProcessName;
+  name: string;
+  enabled: boolean;
+  weighingType: WeighingType;
+  description: string;
+}
+
+export const DEFAULT_WEIGHING_PROCESSES: WeighingProcessConfig[] = [
+  { id: 'Single', name: 'Single', enabled: true, weighingType: 'Single', description: 'Single weighment against Vehicle Master tare weight. Immediate completion.' },
+  { id: 'Inbound', name: 'Inbound', enabled: true, weighingType: 'Standard', description: 'Inbound goods and raw materials. Two weighments required (Gross & Tare).' },
+  { id: 'Outbound', name: 'Outbound', enabled: true, weighingType: 'Standard', description: 'Outbound shipments and dispatch. Two weighments required (Tare & Gross).' },
+  { id: 'Purchase', name: 'Purchase', enabled: true, weighingType: 'Standard', description: 'Procurement weighing. First weighment to pending queue, second on return.' },
+  { id: 'Sale', name: 'Sale', enabled: true, weighingType: 'Standard', description: 'Customer sales weighing. First weighment to pending queue, second on return.' },
+  { id: 'Cash', name: 'Cash', enabled: true, weighingType: 'Single', description: 'Immediate cash sale/receipt weighing. Single weighment.' },
+  { id: 'Credit', name: 'Credit', enabled: true, weighingType: 'Standard', description: 'Credit client weighment. First & second weighment with net calculation.' },
+  { id: 'Public', name: 'Public', enabled: true, weighingType: 'Single', description: 'Public weighbridge service for third-party commercial vehicles.' },
+  { id: 'Tare Update', name: 'Tare Update', enabled: true, weighingType: 'Single', description: 'Tare weight calibration. Updates Vehicle Master directly without transaction docket.' }
+];
+
 export interface WeighmentTransaction {
   id: string;
   transactionNo: string;
@@ -84,6 +137,7 @@ export interface WeighmentTransaction {
   transporterName: string;
   driverName: string;
   processType: 'Single' | 'Standard';
+  weighingProcess?: WeighingProcessName;
   firstWeight: number;
   secondWeight?: number;
   netWeight: number;
@@ -198,6 +252,7 @@ export interface SystemSettings {
   accentColor?: 'orange' | 'emerald' | 'slate' | 'blue';
   udfConfigs?: UserDefinedFieldConfig[];
   printFormat?: PrintFormatSettings;
+  weighingProcesses?: WeighingProcessConfig[];
 }
 
 export interface AuditLog {
@@ -217,6 +272,8 @@ export const ALL_PRIVILEGES: Privilege[] = [
   { id: 'manage_materials', name: 'Manage Materials', description: 'Can add, edit, or delete materials in the master data' },
   { id: 'manage_transporters', name: 'Manage Transporters', description: 'Can add, edit, or delete transporters' },
   { id: 'manage_drivers', name: 'Manage Drivers', description: 'Can add, edit, or delete drivers' },
+  { id: 'manage_sources', name: 'Manage Sources', description: 'Can add, edit, or delete source dispatch origins' },
+  { id: 'manage_destinations', name: 'Manage Destinations', description: 'Can add, edit, or delete destination delivery points' },
   { id: 'create_transaction', name: 'Create Weighment', description: 'Can perform weighing operations and save tickets' },
   { id: 'edit_transaction', name: 'Edit Weighment', description: 'Can edit active or pending weighment transactions' },
   { id: 'delete_transaction', name: 'Delete Weighment', description: 'Can cancel or delete completed/pending weighments' },

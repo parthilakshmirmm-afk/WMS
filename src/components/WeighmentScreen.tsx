@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Play, Radio, Search, ShieldCheck, Check, AlertTriangle, RefreshCw, Layers,
-  Camera, FileText, Printer, ChevronRight, User, Trash2, ShieldAlert, BadgeInfo, Sliders
+  Camera, FileText, Printer, ChevronRight, User, Trash2, ShieldAlert, BadgeInfo, Sliders, GitBranch
 } from 'lucide-react';
 import { api } from '../utils/api';
 import { 
-  Vehicle, Customer, Material, Transporter, Driver, 
-  WeighmentTransaction, WeighingControllerSettings, UserDefinedFieldConfig
+  Vehicle, Customer, Material, Transporter, Driver, Source, Destination,
+  WeighmentTransaction, WeighingControllerSettings, UserDefinedFieldConfig,
+  WeighingProcessConfig, DEFAULT_WEIGHING_PROCESSES, WeighingProcessName
 } from '../types';
 import CCTVStream from './CCTVStream';
 import SearchableSelect from './SearchableSelect';
@@ -23,7 +24,12 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
   const [materials, setMaterials] = useState<Material[]>([]);
   const [transporters, setTransporters] = useState<Transporter[]>([]);
   const [drivers, setDrivers] = useState<Driver[]>([]);
+  const [sources, setSources] = useState<Source[]>([]);
+  const [destinations, setDestinations] = useState<Destination[]>([]);
   const [pendingTxs, setPendingTxs] = useState<WeighmentTransaction[]>([]);
+
+  // Weighing Processes Configuration
+  const [weighingProcesses, setWeighingProcesses] = useState<WeighingProcessConfig[]>(DEFAULT_WEIGHING_PROCESSES);
 
   // Telemetry Setting
   const [controller, setController] = useState<WeighingControllerSettings | null>(null);
@@ -35,6 +41,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
   const [selectedMaterialId, setSelectedMaterialId] = useState('');
   const [selectedTransporterId, setSelectedTransporterId] = useState('');
   const [selectedDriverId, setSelectedDriverId] = useState('');
+  const [selectedProcess, setSelectedProcess] = useState<WeighingProcessName>('Inbound');
   const [processType, setProcessType] = useState<'Single' | 'Standard'>('Standard');
   const [remarks, setRemarks] = useState('');
 
@@ -126,7 +133,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
   // Synchronize master datasets
   const syncMasters = async () => {
     try {
-      const [v, c, m, t, d, p, settings, sysSettings, allTxs] = await Promise.all([
+      const [v, c, m, t, d, p, settings, sysSettings, allTxs, srcList, dstList] = await Promise.all([
         api.getVehicles(),
         api.getCustomers(),
         api.getMaterials(),
@@ -135,17 +142,40 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
         api.getPendingTransactions(),
         api.getControllerSettings(),
         api.getSystemSettings(),
-        api.getTransactions()
+        api.getTransactions(),
+        api.getSources(),
+        api.getDestinations()
       ]);
       setVehicles(v.filter(x => x.status === 'Active'));
       setCustomers(c.filter(x => x.status === 'Active'));
       setMaterials(m.filter(x => x.status === 'Active'));
       setTransporters(t.filter(x => x.status === 'Active'));
       setDrivers(d.filter(x => x.status === 'Active'));
+      setSources(srcList.filter(x => x.status === 'Active'));
+      setDestinations(dstList.filter(x => x.status === 'Active'));
       setPendingTxs(p);
       setController(settings);
       if (settings && (settings.connectionType === 'Serial' || settings.connectionType === 'TCP/IP')) {
         setSelectedScaleProtocol(settings.connectionType as 'TCP/IP' | 'Serial');
+      }
+
+      // Load Weighing Processes configuration from System Settings
+      if (sysSettings && sysSettings.weighingProcesses && Array.isArray(sysSettings.weighingProcesses) && sysSettings.weighingProcesses.length > 0) {
+        const merged = DEFAULT_WEIGHING_PROCESSES.map(def => {
+          const existing = sysSettings.weighingProcesses?.find(x => x.id === def.id);
+          return existing ? existing : def;
+        });
+        setWeighingProcesses(merged);
+        
+        // Auto select first enabled process if current selection is not enabled
+        const enabledProcs = merged.filter(x => x.enabled);
+        if (enabledProcs.length > 0) {
+          const isCurrentEnabled = enabledProcs.some(x => x.name === selectedProcess);
+          if (!isCurrentEnabled) {
+            setSelectedProcess(enabledProcs[0].name);
+            setProcessType(enabledProcs[0].weighingType);
+          }
+        }
       }
 
       // Load UDF configurations from System Settings
@@ -153,12 +183,14 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
         setUdfConfigs(sysSettings.udfConfigs);
       }
 
-      // Extract unique previous entries to prevent retyping
+      // Extract unique previous entries combining Master Data and historical logs
       const uniqueSources = Array.from(new Set([
+        ...srcList.filter(s => s.status === 'Active').map(s => s.sourceName),
         'Quarry Pit #4', 'Mine Shaft North', 'Silo Yard A', 'Central Depot', 'Dock Berth 2',
         ...allTxs.map(tx => tx.source).filter(Boolean)
       ])) as string[];
       const uniqueDestinations = Array.from(new Set([
+        ...dstList.filter(d => d.status === 'Active').map(d => d.destinationName),
         'Pune Plant Bay 2', 'Blast Furnace #1', 'Harbor Terminal 3', 'Warehouse East', 'Export Railhead',
         ...allTxs.map(tx => tx.destination).filter(Boolean)
       ])) as string[];
@@ -283,6 +315,9 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
     setVehicleNumber(tx.vehicleNumber);
     setRfidTagSearch(tx.rfidTag || '');
     setProcessType('Standard');
+    if (tx.weighingProcess) {
+      setSelectedProcess(tx.weighingProcess as WeighingProcessName);
+    }
 
     // Auto find text match
     const cust = customers.find(c => c.customerName === tx.customerName);
@@ -340,6 +375,12 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
     setValidationError('');
     setLookupError('');
     setScaleStability(true);
+
+    const enabledProcs = weighingProcesses.filter(p => p.enabled);
+    if (enabledProcs.length > 0) {
+      setSelectedProcess(enabledProcs[0].name);
+      setProcessType(enabledProcs[0].weighingType);
+    }
   };
 
   const getUdfValue = (id: string): string => {
@@ -436,8 +477,11 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
         transporterName: transporterObj ? transporterObj.transporterName : '',
         driverName: driverNameText || '',
         processType,
+        weighingProcess: selectedProcess,
         capturedWeight: liveWeight,
-        remarks,
+        remarks: selectedProcess === 'Tare Update' 
+          ? (remarks ? `${remarks} (Tare calibrated to ${liveWeight.toLocaleString()} kg)` : `Tare calibrated to ${liveWeight.toLocaleString()} kg`)
+          : remarks,
         source,
         destination,
         udf1,
@@ -452,8 +496,23 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
       };
 
       const result = await api.saveTransaction(payload);
+
+      // If this is a Tare Update process, update the vehicle's registered tare weight
+      if (selectedProcess === 'Tare Update') {
+        const vehicleMatch = vehicles.find(v => v.vehicleNumber.toLowerCase() === vehicleNumber.toLowerCase());
+        if (vehicleMatch && vehicleMatch.id) {
+          try {
+            await api.updateVehicle(vehicleMatch.id, {
+              ...vehicleMatch,
+              tareWeight: liveWeight
+            });
+          } catch (vehErr) {
+            console.warn('Vehicle master tare update notice:', vehErr);
+          }
+        }
+      }
       
-      setSuccessMessage(`Ticket Saved Successfully: ${result.transactionNo}`);
+      setSuccessMessage(`Ticket Saved Successfully: ${result.transactionNo}${selectedProcess === 'Tare Update' ? ' (Master Tare Updated)' : ''}`);
       handleClearForm();
       if (result.entryImagePath) setLiveEntrySnapshot(result.entryImagePath);
       if (result.exitImagePath) setLiveExitSnapshot(result.exitImagePath);
@@ -707,23 +766,88 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                 </div>
               </div>
 
-              {/* Process Type Selector */}
+              {/* Weighing Process Main Option */}
               <div>
-                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Process Type *</label>
-                <select
-                  value={processType}
-                  onChange={e => setProcessType(e.target.value as 'Single' | 'Standard')}
-                  className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none text-slate-900"
-                >
-                  <option value="Standard">Standard Process (First & Second Weighment)</option>
-                  <option value="Single">Single Process (Single Weighment vs. Master Tare)</option>
-                </select>
-                <div className="mt-1.5 text-[9px] text-slate-500 font-bold leading-normal flex items-start gap-1">
-                  <BadgeInfo className="w-3.5 h-3.5 text-[#F97316] shrink-0 mt-0.5" />
-                  {processType === 'Standard' 
-                    ? "Saves gross weight to pending queue, then completes ticket when vehicle returns for final weight absolute difference." 
-                    : "Processes ticket immediately using vehicle's recorded master tare weights to calculate net cargo payload."}
+                <div className="flex items-center justify-between">
+                  <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono flex items-center gap-1.5">
+                    <GitBranch className="w-3.5 h-3.5 text-[#F97316]" />
+                    Weighing Process *
+                  </label>
+                  <span className={`text-[10px] font-mono font-black uppercase px-2 py-0.5 rounded border ${
+                    processType === 'Single' 
+                      ? 'bg-emerald-100 text-emerald-900 border-emerald-400' 
+                      : 'bg-blue-100 text-blue-900 border-blue-400'
+                  }`}>
+                    {processType} Workflow
+                  </span>
                 </div>
+
+                <div className="mt-1">
+                  {weighingProcesses.filter(p => p.enabled).length === 0 ? (
+                    <div className="p-3 bg-rose-50 border-2 border-rose-300 rounded-lg text-xs text-rose-900 font-bold flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>No weighing processes enabled. Enable them in Settings &gt; Weighing Processes.</span>
+                    </div>
+                  ) : (
+                    <select
+                      value={selectedProcess}
+                      disabled={!!activePendingTx}
+                      onChange={e => {
+                        const newProcessName = e.target.value as WeighingProcessName;
+                        setSelectedProcess(newProcessName);
+                        const match = weighingProcesses.find(p => p.name === newProcessName);
+                        if (match) {
+                          setProcessType(match.weighingType);
+                        }
+                      }}
+                      className={`w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-black uppercase focus:ring-2 focus:ring-[#F97316] outline-none text-slate-900 ${
+                        activePendingTx ? 'bg-slate-100 text-slate-600 cursor-not-allowed' : ''
+                      }`}
+                    >
+                      {weighingProcesses.filter(p => p.enabled).map(proc => (
+                        <option key={proc.id} value={proc.name}>
+                          {proc.name} — [{proc.weighingType} Weighment]
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+
+                {/* Workflow purpose and execution details */}
+                {(() => {
+                  const activeConfig = weighingProcesses.find(p => p.name === selectedProcess);
+                  if (!activeConfig) return null;
+                  return (
+                    <div className="mt-1.5 p-2.5 bg-slate-50 border border-slate-300 rounded-lg space-y-1 text-left">
+                      <div className="flex items-center justify-between text-[10px] font-mono font-bold">
+                        <span className="text-slate-800 flex items-center gap-1">
+                          <span className="w-2 h-2 rounded-full bg-[#F97316] inline-block" />
+                          Purpose: <strong className="text-slate-950">{activeConfig.name}</strong>
+                        </span>
+                        <span className="text-slate-500 font-normal">
+                          Workflow: <strong className="text-slate-800">{activeConfig.weighingType}</strong>
+                        </span>
+                      </div>
+                      <p className="text-[10px] text-slate-600 font-sans leading-tight">
+                        {activeConfig.description}
+                      </p>
+                      
+                      {selectedProcess === 'Tare Update' && (
+                        <div className="mt-1 p-1.5 bg-amber-50 border border-amber-300 rounded text-[10px] text-amber-900 font-bold flex items-center gap-1">
+                          <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                          Tare Calibration: Platform weight will update vehicle's master tare record.
+                        </div>
+                      )}
+                      
+                      {activePendingTx && (
+                        <div className="mt-1 p-1.5 bg-blue-50 border border-blue-300 rounded text-[10px] text-blue-900 font-bold flex items-center gap-1">
+                          <BadgeInfo className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                          Second weight return ticket ({activePendingTx.transactionNo}).
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Source / Origin */}
@@ -731,7 +855,12 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                 <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Source / Origin</label>
                 <div className="mt-1">
                   <SearchableSelect
-                    options={historicalSources.map(s => ({ value: s, label: s }))}
+                    options={[
+                      ...sources.map(s => ({ value: s.sourceName, label: s.sourceName, sublabel: s.sourceCode + (s.location ? ` • ${s.location}` : '') })),
+                      ...historicalSources
+                        .filter(hs => !sources.some(s => s.sourceName.toLowerCase() === hs.toLowerCase()))
+                        .map(s => ({ value: s, label: s }))
+                    ]}
                     value={source}
                     onChange={setSource}
                     placeholder="SELECT OR TYPE CARGO SOURCE..."
@@ -801,7 +930,12 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                 <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Destination</label>
                 <div className="mt-1">
                   <SearchableSelect
-                    options={historicalDestinations.map(d => ({ value: d, label: d }))}
+                    options={[
+                      ...destinations.map(d => ({ value: d.destinationName, label: d.destinationName, sublabel: d.destinationCode + (d.location ? ` • ${d.location}` : '') })),
+                      ...historicalDestinations
+                        .filter(hd => !destinations.some(d => d.destinationName.toLowerCase() === hd.toLowerCase()))
+                        .map(d => ({ value: d, label: d }))
+                    ]}
                     value={destination}
                     onChange={setDestination}
                     placeholder="SELECT OR TYPE CARGO DESTINATION..."
