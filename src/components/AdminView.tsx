@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Users, Plus, Edit2, Trash2, ShieldCheck, Check, AlertTriangle, RefreshCw, X, 
-  Lock, Shield, ToggleLeft, ToggleRight, BadgeAlert, Database, UserCheck, KeyRound
+  Lock, Shield, ToggleLeft, ToggleRight, BadgeAlert, Database, UserCheck, KeyRound,
+  ShieldAlert
 } from 'lucide-react';
 import { api } from '../utils/api';
-import { User, Role, ALL_PRIVILEGES } from '../types';
+import { User, Role, ALL_PRIVILEGES, AuditLog } from '../types';
+import AuditLogsSection from './AuditLogsSection';
 
 interface AdminViewProps {
   userPrivileges: string[];
@@ -16,6 +18,13 @@ export default function AdminView({ userPrivileges }: AdminViewProps) {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+
+  // Active Admin Sub-tab: 'users_roles' or 'audit_logs'
+  const [activeAdminTab, setActiveAdminTab] = useState<'users_roles' | 'audit_logs'>('users_roles');
+
+  // Audit Logs State
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+  const [loadingAuditLogs, setLoadingAuditLogs] = useState(false);
 
   // Active Role Privilege editing
   const [selectedRoleForPrivileges, setSelectedRoleForPrivileges] = useState<Role | null>(null);
@@ -59,8 +68,21 @@ export default function AdminView({ userPrivileges }: AdminViewProps) {
     }
   };
 
+  const fetchAuditLogs = async () => {
+    setLoadingAuditLogs(true);
+    try {
+      const logs = await api.getAuditLogs();
+      setAuditLogs(logs || []);
+    } catch (err: any) {
+      console.error('Failed to pull audit logs:', err);
+    } finally {
+      setLoadingAuditLogs(false);
+    }
+  };
+
   useEffect(() => {
     fetchSecurityData();
+    fetchAuditLogs();
   }, []);
 
   const hasAdminPrivilege = () => {
@@ -189,23 +211,83 @@ export default function AdminView({ userPrivileges }: AdminViewProps) {
     }
   };
 
+  const manualOverridesCount = auditLogs.filter(log => 
+    log.action.toLowerCase().includes('override') || 
+    log.details.toLowerCase().includes('override')
+  ).length;
+
   return (
-    <div id="admin-view-main" className="grid grid-cols-1 lg:grid-cols-3 gap-6 font-sans text-left">
-      
-      {/* Users Management Column (Left 2 Columns) */}
-      <div className="lg:col-span-2 space-y-6">
-        
-        {/* SUCCESS / ERROR NOTIFICATIONS */}
-        {successMsg && (
-          <div className="bg-emerald-50 border-2 border-slate-950 text-emerald-950 rounded-xl p-3.5 text-xs font-bold flex items-center gap-2 shadow-[2px_2px_0px_#000] animate-in fade-in duration-100">
-            <Check className="w-4.5 h-4.5 shrink-0 text-emerald-600 font-bold" /> {successMsg}
-          </div>
-        )}
-        {errorMsg && (
-          <div className="bg-rose-50 border-2 border-slate-950 text-rose-950 rounded-xl p-3.5 text-xs font-bold flex items-center gap-2 shadow-[2px_2px_0px_#000] animate-in fade-in duration-100">
-            <AlertTriangle className="w-4.5 h-4.5 shrink-0 text-red-600 animate-bounce" /> {errorMsg}
-          </div>
-        )}
+    <div id="admin-view-main" className="space-y-6 font-sans text-left">
+      {/* Sub-navigation Tabs */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-slate-950 pb-3">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveAdminTab('users_roles')}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg font-mono text-xs font-black uppercase tracking-wider transition-all border-2 ${
+              activeAdminTab === 'users_roles'
+                ? 'bg-slate-950 text-white border-slate-950 shadow-[2px_2px_0px_#F97316]'
+                : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
+            }`}
+          >
+            <Users className="w-4 h-4 text-[#F97316]" />
+            User Accounts & Roles (RBAC)
+            <span className="text-[10px] bg-slate-800 text-slate-200 px-1.5 py-0.5 rounded font-mono">
+              {users.length}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveAdminTab('audit_logs');
+              fetchAuditLogs();
+            }}
+            className={`flex items-center gap-2 px-4 py-2.5 rounded-lg font-mono text-xs font-black uppercase tracking-wider transition-all border-2 ${
+              activeAdminTab === 'audit_logs'
+                ? 'bg-slate-950 text-white border-slate-950 shadow-[2px_2px_0px_#F97316]'
+                : 'bg-white text-slate-700 border-slate-200 hover:border-slate-400'
+            }`}
+          >
+            <ShieldAlert className="w-4 h-4 text-[#F97316]" />
+            Security Audit Trail
+            <span className={`text-[10px] px-1.5 py-0.5 rounded font-mono font-bold ${
+              manualOverridesCount > 0 ? 'bg-rose-600 text-white' : 'bg-slate-200 text-slate-800'
+            }`}>
+              {auditLogs.length}
+            </span>
+            {manualOverridesCount > 0 && (
+              <span className="text-[9px] bg-rose-600 text-white px-1.5 py-0.5 rounded font-black tracking-wide animate-pulse">
+                {manualOverridesCount} OVERRIDE{manualOverridesCount > 1 ? 'S' : ''}
+              </span>
+            )}
+          </button>
+        </div>
+      </div>
+
+      {activeAdminTab === 'audit_logs' ? (
+        <AuditLogsSection 
+          auditLogs={auditLogs}
+          loading={loadingAuditLogs}
+          onRefresh={fetchAuditLogs}
+          hasAdminPrivilege={hasAdminPrivilege()}
+        />
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Users Management Column (Left 2 Columns) */}
+          <div className="lg:col-span-2 space-y-6">
+            
+            {/* SUCCESS / ERROR NOTIFICATIONS */}
+            {successMsg && (
+              <div className="bg-emerald-50 border-2 border-slate-950 text-emerald-950 rounded-xl p-3.5 text-xs font-bold flex items-center gap-2 shadow-[2px_2px_0px_#000] animate-in fade-in duration-100">
+                <Check className="w-4.5 h-4.5 shrink-0 text-emerald-600 font-bold" /> {successMsg}
+              </div>
+            )}
+            {errorMsg && (
+              <div className="bg-rose-50 border-2 border-slate-950 text-rose-950 rounded-xl p-3.5 text-xs font-bold flex items-center gap-2 shadow-[2px_2px_0px_#000] animate-in fade-in duration-100">
+                <AlertTriangle className="w-4.5 h-4.5 shrink-0 text-red-600 animate-bounce" /> {errorMsg}
+              </div>
+            )}
 
         {/* Users registry list card */}
         <div className="bento-card bg-white p-6 space-y-4">
@@ -378,6 +460,8 @@ export default function AdminView({ userPrivileges }: AdminViewProps) {
           )}
         </div>
       </div>
+    </div>
+  )}
 
       {/* USER FORM MODAL */}
       {showUserModal && (

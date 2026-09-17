@@ -1,7 +1,8 @@
 import React, { useState, useRef } from 'react';
 import { 
   Printer, Eye, ShieldCheck, CheckCircle2, Layers, Sliders, 
-  Camera, FileText, Check, ZoomIn, ZoomOut, RefreshCw, Sparkles, AlertCircle
+  Camera, FileText, Check, ZoomIn, ZoomOut, RefreshCw, Sparkles, AlertCircle,
+  Image as ImageIcon
 } from 'lucide-react';
 import { PrintFormatSettings, SystemSettings, WeighmentTransaction } from '../types';
 import TicketTemplate, { DEFAULT_PRINT_SETTINGS } from './TicketTemplate';
@@ -175,6 +176,99 @@ export default function PrintDesignerCard({
                   <p className="text-[10px] text-slate-500">{item.sub}</p>
                 </button>
               ))}
+            </div>
+          </div>
+
+          {/* Section: Company Logo Print Configuration */}
+          <div className="border-t-2 border-dashed border-slate-300 pt-4">
+            <div className="flex items-center justify-between mb-2">
+              <label className="text-[11px] font-black text-slate-700 uppercase tracking-wider font-mono flex items-center gap-1.5">
+                <ImageIcon className="w-4 h-4 text-[#F97316]" />
+                Company Logo Print Slip Integration
+              </label>
+              <span className="text-[10px] text-indigo-700 font-mono font-black uppercase">
+                Header Branding
+              </span>
+            </div>
+
+            <div className="bg-white p-3.5 rounded-lg border-2 border-slate-950 space-y-3">
+              <label className="flex items-center justify-between cursor-pointer">
+                <div>
+                  <p className="text-xs font-bold text-slate-900">Print Company Logo on Slip</p>
+                  <p className="text-[10px] text-slate-500">Renders high-resolution brand logo in ticket header</p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={printFormat.showLogo !== false}
+                  onChange={e => updateFormat('showLogo', e.target.checked)}
+                  className="rounded border-slate-950 text-[#F97316] focus:ring-[#F97316] h-5 w-5 border-2 cursor-pointer"
+                />
+              </label>
+
+              {printFormat.showLogo !== false && (
+                <>
+                  <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+                    <div>
+                      <p className="text-xs font-bold text-slate-900">Include Logo on Thermal Roll</p>
+                      <p className="text-[10px] text-slate-500">Prints on 3-inch POS thermal paper slips</p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={printFormat.showLogoOnThermal !== false}
+                      onChange={e => updateFormat('showLogoOnThermal', e.target.checked)}
+                      className="rounded border-slate-950 text-[#F97316] focus:ring-[#F97316] h-4 w-4 border-2 cursor-pointer"
+                    />
+                  </div>
+
+                  <div className="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[10px] font-black text-slate-600 uppercase tracking-wider font-mono mb-1">
+                        Logo Alignment Position
+                      </label>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {[
+                          { id: 'left', label: 'Left' },
+                          { id: 'center', label: 'Center' },
+                          { id: 'right', label: 'Right' }
+                        ].map(pos => (
+                          <button
+                            key={pos.id}
+                            type="button"
+                            onClick={() => updateFormat('logoPosition', pos.id as any)}
+                            className={`py-1.5 px-2 rounded border-2 text-center text-xs font-mono font-bold transition-all ${
+                              (printFormat.logoPosition || 'left') === pos.id
+                                ? 'bg-slate-950 text-white border-slate-950 shadow-[1px_1px_0px_#000]'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:border-slate-400'
+                            }`}
+                          >
+                            {pos.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] font-black text-slate-600 uppercase tracking-wider font-mono mb-1">
+                        Logo Print Height: {printFormat.logoHeight || 60}px
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="range"
+                          min="30"
+                          max="90"
+                          step="5"
+                          value={printFormat.logoHeight || 60}
+                          onChange={e => updateFormat('logoHeight', parseInt(e.target.value))}
+                          className="w-full accent-[#F97316] cursor-pointer"
+                        />
+                        <span className="text-xs font-mono font-bold text-slate-700 min-w-[32px]">
+                          {printFormat.logoHeight || 60}px
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 

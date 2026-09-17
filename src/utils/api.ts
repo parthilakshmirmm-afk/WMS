@@ -114,6 +114,8 @@ export const api = {
   // System Settings
   getSystemSettings: () => request<any>('/api/system-settings'),
   saveSystemSettings: (body: any) => request<any>('/api/system-settings', { method: 'POST', body: JSON.stringify(body) }),
+  uploadLogo: (body: { imageBase64: string; filename?: string; updateSettings?: boolean }) =>
+    request<{ success: boolean; url: string; filename: string }>('/api/upload-logo', { method: 'POST', body: JSON.stringify(body) }),
 
   // CCTV Camera Settings
   getCameraSettings: () => request<any>('/api/camera-settings'),

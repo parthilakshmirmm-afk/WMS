@@ -210,6 +210,11 @@ const DEFAULT_STATE: DBState = {
     showTransporter: true,
     showCctv: true,
     accentColor: 'orange',
+    logoUrl: '/logo1.svg',
+    showLogo: true,
+    logoPosition: 'left',
+    logoHeight: 62,
+    showLogoOnThermal: true,
     udfConfigs: [
       { id: 'udf1', enabled: false, label: 'Delivery Note No.', type: 'textbox', dataType: 'text', mandatory: false, options: [] },
       { id: 'udf2', enabled: false, label: 'Sales Requisition No.', type: 'textbox', dataType: 'text', mandatory: false, options: [] },
@@ -1356,7 +1361,7 @@ export class DB {
   }
 
   // --- Audit Logs ---
-  public static getAuditLogs() {
-    return cachedState.audit_logs;
+  public static getAuditLogs(): AuditLog[] {
+    return cachedState.audit_logs || [];
   }
 }

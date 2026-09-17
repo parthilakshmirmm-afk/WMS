@@ -76,6 +76,12 @@ export default function TicketTemplate({
 
   const textDensityClass = cfg.fontSizeScale === 'compact' ? 'text-xs' : 'text-sm';
 
+  const showLogo = (cfg.showLogo !== undefined ? cfg.showLogo : systemSettings.showLogo) !== false;
+  const logoUrl = cfg.logoUrl || systemSettings.logoUrl || '/logo1.svg';
+  const logoPosition = cfg.logoPosition || systemSettings.logoPosition || 'left';
+  const logoHeight = cfg.logoHeight || systemSettings.logoHeight || 60;
+  const showLogoOnThermal = (cfg.showLogoOnThermal !== undefined ? cfg.showLogoOnThermal : systemSettings.showLogoOnThermal) !== false;
+
   // -------------------------------------------------------------
   // 1. THERMAL ROLL 3" (80mm continuous receipt)
   // -------------------------------------------------------------
@@ -95,6 +101,22 @@ export default function TicketTemplate({
           margin: '0 auto'
         }}
       >
+        {/* Logo at Top of Thermal Roll */}
+        {showLogo && showLogoOnThermal && logoUrl && (
+          <div className="flex justify-center pb-2" style={{ display: 'flex', justifyContent: 'center', paddingBottom: '6px' }}>
+            <img 
+              src={logoUrl} 
+              alt="Company Logo"
+              style={{
+                height: `${Math.min(logoHeight, 52)}px`,
+                maxWidth: '120px',
+                objectFit: 'contain',
+                display: 'block'
+              }}
+            />
+          </div>
+        )}
+
         {/* Header */}
         <div className="text-center pb-2" style={{ textAlign: 'center', paddingBottom: '8px' }}>
           <h2 className="font-black text-sm uppercase leading-tight" style={{ fontWeight: 900, fontSize: '13px', textTransform: 'uppercase', margin: '0 0 2px 0' }}>
@@ -288,8 +310,44 @@ export default function TicketTemplate({
       {/* 1. COMPACT CERTIFICATE HEADER                             */}
       {/* ======================================================== */}
       {cfg.showCompanyHeader && (
-        <div className="border-b-2 border-slate-950 pb-2.5 flex items-start justify-between">
-          <div>
+        <div className={`border-b-2 border-slate-950 pb-2.5 flex items-center justify-between gap-4 ${
+          logoPosition === 'center' ? 'flex-col items-center text-center' : ''
+        }`}>
+          {/* Logo on Left */}
+          {showLogo && logoUrl && logoPosition === 'left' && (
+            <div className="shrink-0 flex items-center pr-1">
+              <img 
+                src={logoUrl} 
+                alt="Company Logo" 
+                style={{ 
+                  height: `${logoHeight}px`, 
+                  maxHeight: '75px', 
+                  maxWidth: '150px', 
+                  objectFit: 'contain' 
+                }}
+                className="select-none"
+              />
+            </div>
+          )}
+
+          {/* Logo Centered */}
+          {showLogo && logoUrl && logoPosition === 'center' && (
+            <div className="w-full flex justify-center pb-1">
+              <img 
+                src={logoUrl} 
+                alt="Company Logo" 
+                style={{ 
+                  height: `${logoHeight}px`, 
+                  maxHeight: '75px', 
+                  maxWidth: '160px', 
+                  objectFit: 'contain' 
+                }}
+                className="select-none"
+              />
+            </div>
+          )}
+
+          <div className={logoPosition === 'center' ? 'text-center' : 'flex-1 min-w-0'}>
             <h1 className="text-xl font-black uppercase tracking-tight text-slate-950 font-display leading-tight">
               {systemSettings.companyName}
             </h1>
@@ -301,7 +359,24 @@ export default function TicketTemplate({
             </p>
           </div>
 
-          <div className="text-right flex flex-col items-end">
+          {/* Logo on Right */}
+          {showLogo && logoUrl && logoPosition === 'right' && (
+            <div className="shrink-0 flex items-center pl-1">
+              <img 
+                src={logoUrl} 
+                alt="Company Logo" 
+                style={{ 
+                  height: `${logoHeight}px`, 
+                  maxHeight: '75px', 
+                  maxWidth: '150px', 
+                  objectFit: 'contain' 
+                }}
+                className="select-none"
+              />
+            </div>
+          )}
+
+          <div className={`text-right flex flex-col items-end shrink-0 ${logoPosition === 'center' ? 'mt-1' : ''}`}>
             <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 border border-emerald-800 text-[9px] font-black text-emerald-950 uppercase tracking-wide">
               <ShieldCheck className="w-3 h-3 text-emerald-700" size={12} /> OFFICIAL 1-PAGE CERTIFICATE
             </div>

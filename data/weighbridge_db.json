@@ -1,0 +1,643 @@
+{
+  "roles": [
+    {
+      "id": "r_admin",
+      "name": "Admin",
+      "description": "System administrator with full system controls and privilege assignments",
+      "privileges": [
+        "view_dashboard",
+        "manage_vehicles",
+        "manage_customers",
+        "manage_materials",
+        "manage_transporters",
+        "manage_drivers",
+        "manage_sources",
+        "manage_destinations",
+        "create_transaction",
+        "edit_transaction",
+        "delete_transaction",
+        "view_reports",
+        "export_reports",
+        "change_settings",
+        "manage_users"
+      ]
+    },
+    {
+      "id": "r_supervisor",
+      "name": "Supervisor",
+      "description": "Supervises operations, manages master data, views reports, and can edit transactions",
+      "privileges": [
+        "view_dashboard",
+        "manage_vehicles",
+        "manage_customers",
+        "manage_materials",
+        "manage_transporters",
+        "manage_drivers",
+        "manage_sources",
+        "manage_destinations",
+        "create_transaction",
+        "edit_transaction",
+        "view_reports",
+        "export_reports"
+      ]
+    },
+    {
+      "id": "r_operator",
+      "name": "Operator",
+      "description": "Main operator handling active weighing operations, print tickets, and viewing dashboard",
+      "privileges": [
+        "view_dashboard",
+        "create_transaction",
+        "edit_transaction",
+        "view_reports"
+      ]
+    },
+    {
+      "id": "r_viewer",
+      "name": "Viewer",
+      "description": "Read-only access to dashboard and reports for audits",
+      "privileges": [
+        "view_dashboard",
+        "view_reports"
+      ]
+    }
+  ],
+  "users": [
+    {
+      "id": "u_admin",
+      "username": "admin",
+      "roleId": "r_admin",
+      "status": "Active",
+      "createdAt": "2026-09-16T12:10:00.044Z",
+      "passwordHash": "187f8a6bcec627bd1872ee6a32ea9c1ea9b09fe2d485e996e38a776b74deaef9"
+    },
+    {
+      "id": "u_supervisor",
+      "username": "supervisor",
+      "roleId": "r_supervisor",
+      "status": "Active",
+      "createdAt": "2026-09-16T12:10:00.044Z",
+      "passwordHash": "53d5cdccfbbdb37f5e319715ac92ee4100bbe2cc8edb929c0857e8ea8a3a1a21"
+    },
+    {
+      "id": "u_operator",
+      "username": "operator",
+      "roleId": "r_operator",
+      "status": "Active",
+      "createdAt": "2026-09-16T12:10:00.044Z",
+      "passwordHash": "818af35c54899dad4de560cec9163315c1a001e945afc29d7bacc6e009e1b810"
+    },
+    {
+      "id": "u_viewer",
+      "username": "viewer",
+      "roleId": "r_viewer",
+      "status": "Active",
+      "createdAt": "2026-09-16T12:10:00.044Z",
+      "passwordHash": "399f711470d4b87a729207044b831841890a5e92f03122f8adda9c0fe084eef3"
+    }
+  ],
+  "vehicles": [
+    {
+      "id": "v1",
+      "vehicleNumber": "MH-12-PQ-9876",
+      "rfidTag": "RFID001",
+      "vehicleType": "10-Wheeler Truck",
+      "tareWeight": 8500,
+      "defaultCustomerId": "c1",
+      "defaultMaterialId": "m1",
+      "defaultTransporterId": "t1",
+      "defaultDriverId": "d1",
+      "defaultSource": "Quarry Pit #4",
+      "defaultDestination": "Pune Plant Bay 2",
+      "status": "Active"
+    },
+    {
+      "id": "v2",
+      "vehicleNumber": "MH-14-XY-5544",
+      "rfidTag": "RFID002",
+      "vehicleType": "12-Wheeler Tipper",
+      "tareWeight": 11200,
+      "defaultCustomerId": "c2",
+      "defaultMaterialId": "m2",
+      "defaultTransporterId": "t2",
+      "defaultDriverId": "d2",
+      "defaultSource": "Mine Shaft North",
+      "defaultDestination": "Blast Furnace #1",
+      "status": "Active"
+    },
+    {
+      "id": "v3",
+      "vehicleNumber": "KA-03-MN-1212",
+      "rfidTag": "RFID003",
+      "vehicleType": "6-Wheeler Dumper",
+      "tareWeight": 6200,
+      "defaultCustomerId": "c1",
+      "defaultMaterialId": "m3",
+      "defaultTransporterId": "t1",
+      "defaultDriverId": "d3",
+      "defaultSource": "Silo Yard A",
+      "defaultDestination": "Harbor Terminal 3",
+      "status": "Active"
+    },
+    {
+      "id": "v4",
+      "vehicleNumber": "DL-01-AB-1234",
+      "rfidTag": "RFID004",
+      "vehicleType": "18-Wheeler Trailer",
+      "tareWeight": 14500,
+      "defaultSource": "Central Depot",
+      "defaultDestination": "Warehouse East",
+      "status": "Active"
+    }
+  ],
+  "customers": [
+    {
+      "id": "c1",
+      "customerCode": "CUST-001",
+      "customerName": "UltraTech Cement Ltd",
+      "address": "Plot 45, Industrial Zone, Pune",
+      "contactPerson": "Ramesh Kumar",
+      "phone": "9876543210",
+      "email": "ramesh@ultratech.com",
+      "status": "Active"
+    },
+    {
+      "id": "c2",
+      "customerCode": "CUST-002",
+      "customerName": "Tata Steel Works",
+      "address": "Gate No. 3, Sector 12, Jamshedpur",
+      "contactPerson": "Sanjay Dutt",
+      "phone": "8765432109",
+      "email": "sanjay.d@tatasteel.com",
+      "status": "Active"
+    },
+    {
+      "id": "c3",
+      "customerCode": "CUST-003",
+      "customerName": "JSW Steel Energy",
+      "address": "Vasco, South Goa",
+      "contactPerson": "Amitabh Sen",
+      "phone": "7654321098",
+      "email": "amitabh@jsw.in",
+      "status": "Active"
+    }
+  ],
+  "materials": [
+    {
+      "id": "m1",
+      "materialCode": "MAT-COAL",
+      "materialName": "Coking Coal",
+      "unit": "MT",
+      "description": "Premium grade metallurgical coal",
+      "status": "Active"
+    },
+    {
+      "id": "m2",
+      "materialCode": "MAT-IRON",
+      "materialName": "Iron Ore Fine",
+      "unit": "MT",
+      "description": "High grade hematite ore",
+      "status": "Active"
+    },
+    {
+      "id": "m3",
+      "materialCode": "MAT-CEM",
+      "materialName": "Portland Cement (OPC 53)",
+      "unit": "Bags",
+      "description": "High grade construction cement",
+      "status": "Active"
+    },
+    {
+      "id": "m4",
+      "materialCode": "MAT-SAND",
+      "materialName": "River Sand",
+      "unit": "MT",
+      "description": "Coarse sand for concrete mixing",
+      "status": "Active"
+    }
+  ],
+  "transporters": [
+    {
+      "id": "t1",
+      "transporterCode": "TRANS-LOG",
+      "transporterName": "LogiExpress Carriers",
+      "phone": "9900112233",
+      "email": "dispatch@logiexpress.com",
+      "status": "Active"
+    },
+    {
+      "id": "t2",
+      "transporterCode": "TRANS-NAT",
+      "transporterName": "National Goods Transport",
+      "phone": "9900445566",
+      "email": "bookings@nationalgoods.com",
+      "status": "Active"
+    }
+  ],
+  "drivers": [
+    {
+      "id": "d1",
+      "driverName": "Harpreet Singh",
+      "mobileNumber": "9112233445",
+      "licenseNumber": "DL-5520190012",
+      "transporterName": "LogiExpress Carriers",
+      "status": "Active"
+    },
+    {
+      "id": "d2",
+      "driverName": "Mohammad Ali",
+      "mobileNumber": "9223344556",
+      "licenseNumber": "MH-1420210342",
+      "transporterName": "National Goods Transport",
+      "status": "Active"
+    },
+    {
+      "id": "d3",
+      "driverName": "Rajesh Patil",
+      "mobileNumber": "9334455667",
+      "licenseNumber": "KA-0320180491",
+      "transporterName": "LogiExpress Carriers",
+      "status": "Active"
+    }
+  ],
+  "sources": [
+    {
+      "id": "src_1",
+      "sourceCode": "SRC-001",
+      "sourceName": "Plant Yard 1",
+      "location": "Industrial Zone A, Gate 3",
+      "contactPerson": "Rajesh Kumar",
+      "phone": "9876543210",
+      "status": "Active"
+    },
+    {
+      "id": "src_2",
+      "sourceCode": "SRC-002",
+      "sourceName": "Quarry Mine Alpha",
+      "location": "Mining Ridge Sector 4",
+      "contactPerson": "Amit Patel",
+      "phone": "9876543211",
+      "status": "Active"
+    },
+    {
+      "id": "src_3",
+      "sourceCode": "SRC-003",
+      "sourceName": "Central Raw Material Warehouse",
+      "location": "Logistics Hub Bay 12",
+      "contactPerson": "Suresh Rao",
+      "phone": "9876543212",
+      "status": "Active"
+    }
+  ],
+  "destinations": [
+    {
+      "id": "dst_1",
+      "destinationCode": "DST-001",
+      "destinationName": "Customer Site - Jamshedpur Works",
+      "location": "Tata Steel Complex, Jamshedpur",
+      "contactPerson": "Manoj Verma",
+      "phone": "9876543220",
+      "status": "Active"
+    },
+    {
+      "id": "dst_2",
+      "destinationCode": "DST-002",
+      "destinationName": "Coastal Port Terminal 2",
+      "location": "Docking Berth 7, Paradip Port",
+      "contactPerson": "Vikram Singh",
+      "phone": "9876543221",
+      "status": "Active"
+    },
+    {
+      "id": "dst_3",
+      "destinationCode": "DST-003",
+      "destinationName": "Domestic Processing Depot",
+      "location": "Plot 45, MIDC Industrial Area",
+      "contactPerson": "Sunil Nair",
+      "phone": "9876543222",
+      "status": "Active"
+    }
+  ],
+  "weighment_transactions": [
+    {
+      "id": "tx_1",
+      "transactionNo": "WB-20260706-001",
+      "vehicleNumber": "MH-12-PQ-9876",
+      "rfidTag": "RFID001",
+      "customerName": "UltraTech Cement Ltd",
+      "materialName": "Coking Coal",
+      "transporterName": "LogiExpress Carriers",
+      "driverName": "Harpreet Singh",
+      "processType": "Standard",
+      "weighingProcess": "Inbound",
+      "firstWeight": 24500,
+      "secondWeight": 8500,
+      "netWeight": 16000,
+      "firstWeightTime": "2026-07-06T09:15:00.000Z",
+      "secondWeightTime": "2026-07-06T10:30:00.000Z",
+      "status": "Completed",
+      "operatorName": "operator",
+      "remarks": "Delivered in full",
+      "entryImagePath": "/assets/mocks/cctv_entry_1.jpg",
+      "exitImagePath": "/assets/mocks/cctv_exit_1.jpg"
+    },
+    {
+      "id": "tx_2",
+      "transactionNo": "WB-20260706-002",
+      "vehicleNumber": "MH-14-XY-5544",
+      "rfidTag": "RFID002",
+      "customerName": "Tata Steel Works",
+      "materialName": "Iron Ore Fine",
+      "transporterName": "National Goods Transport",
+      "driverName": "Mohammad Ali",
+      "processType": "Single",
+      "weighingProcess": "Single",
+      "firstWeight": 32400,
+      "netWeight": 21200,
+      "firstWeightTime": "2026-07-06T11:45:00.000Z",
+      "status": "Completed",
+      "operatorName": "operator",
+      "remarks": "Tare matched Master Data",
+      "entryImagePath": "/assets/mocks/cctv_entry_2.jpg"
+    },
+    {
+      "id": "tx_3",
+      "transactionNo": "WB-20260706-003",
+      "vehicleNumber": "KA-03-MN-1212",
+      "rfidTag": "RFID003",
+      "customerName": "UltraTech Cement Ltd",
+      "materialName": "Portland Cement (OPC 53)",
+      "transporterName": "LogiExpress Carriers",
+      "driverName": "Rajesh Patil",
+      "processType": "Standard",
+      "weighingProcess": "Purchase",
+      "firstWeight": 18900,
+      "firstWeightTime": "2026-07-06T14:20:00.000Z",
+      "netWeight": 0,
+      "status": "Pending",
+      "operatorName": "operator",
+      "remarks": "Incoming empty truck",
+      "entryImagePath": "/assets/mocks/cctv_entry_3.jpg"
+    }
+  ],
+  "weighing_controller_settings": {
+    "ipAddress": "192.168.200.251",
+    "portNumber": 3002,
+    "connectionType": "TCP/IP",
+    "timeout": 3000,
+    "status": "Connected",
+    "comPort": "COM1",
+    "baudRate": 9600,
+    "dataBits": 8,
+    "parity": "None",
+    "stopBits": 1,
+    "parsingMode": "Auto",
+    "packetLength": 18,
+    "weightStart": 1,
+    "weightLength": 6,
+    "statusPosition": 15,
+    "stableChar": "S",
+    "unstableChar": "M"
+  },
+  "system_settings": {
+    "companyName": "DG Cement & Minerals Corp",
+    "weighbridgeName": "Weighbridge Gate No. 1",
+    "ticketTitle": "Weighment Certificate",
+    "ticketFooter": "This is a computer-generated weighment certificate securely verified via cryptographic token tags. Please drive safely.",
+    "showRfid": true,
+    "showDriver": true,
+    "showTransporter": true,
+    "showCctv": true,
+    "accentColor": "orange",
+    "udfConfigs": [
+      {
+        "id": "udf1",
+        "enabled": false,
+        "label": "Delivery Note No.",
+        "type": "textbox",
+        "dataType": "text",
+        "mandatory": false,
+        "options": []
+      },
+      {
+        "id": "udf2",
+        "enabled": false,
+        "label": "Sales Requisition No.",
+        "type": "textbox",
+        "dataType": "text",
+        "mandatory": false,
+        "options": []
+      },
+      {
+        "id": "udf3",
+        "enabled": false,
+        "label": "Vehicle Type",
+        "type": "dropdown",
+        "dataType": "text",
+        "mandatory": false,
+        "options": [
+          "Truck 6 Axles",
+          "Truck 8 Axles",
+          "Truck 10 Axles"
+        ]
+      },
+      {
+        "id": "udf4",
+        "enabled": false,
+        "label": "Contract No.",
+        "type": "dropdown",
+        "dataType": "text",
+        "mandatory": false,
+        "options": []
+      },
+      {
+        "id": "udf5",
+        "enabled": false,
+        "label": "UDF Field 5",
+        "type": "textbox",
+        "dataType": "text",
+        "mandatory": false,
+        "options": []
+      },
+      {
+        "id": "udf6",
+        "enabled": false,
+        "label": "UDF Field 6",
+        "type": "textbox",
+        "dataType": "text",
+        "mandatory": false,
+        "options": []
+      },
+      {
+        "id": "udf7",
+        "enabled": false,
+        "label": "UDF Field 7",
+        "type": "textbox",
+        "dataType": "text",
+        "mandatory": false,
+        "options": []
+      }
+    ],
+    "printFormat": {
+      "paperSize": "A4",
+      "layoutStyle": "compact",
+      "cctvPrintHeight": "medium",
+      "showCompanyHeader": true,
+      "showCctvImages": true,
+      "showSignatures": true,
+      "showBarcode": true,
+      "showQrCode": true,
+      "showSupplierDestination": true,
+      "showUdfFields": true,
+      "showRemarks": true,
+      "showWeightsBreakdown": true,
+      "fontSizeScale": "compact",
+      "copiesCount": 1,
+      "headerSubtitle": "Certified Weighment & Dispatch Ticket",
+      "termsAndConditions": "Goods once weighed and dispatched cannot be re-weighed without authorization. Drivers must check tare/gross before leaving scale.",
+      "signatureTitles": [
+        "Weighbridge Operator",
+        "Driver Signature",
+        "Security / Gate Clearance"
+      ],
+      "showLogo": true,
+      "logoUrl": "/logo1.svg",
+      "logoPosition": "left",
+      "logoHeight": 62,
+      "showLogoOnThermal": true
+    },
+    "weighingProcesses": [
+      {
+        "id": "Single",
+        "name": "Single",
+        "enabled": true,
+        "weighingType": "Single",
+        "description": "Single weighment against Vehicle Master tare weight. Immediate completion."
+      },
+      {
+        "id": "Inbound",
+        "name": "Inbound",
+        "enabled": true,
+        "weighingType": "Standard",
+        "description": "Inbound goods and raw materials. Two weighments required (Gross & Tare)."
+      },
+      {
+        "id": "Outbound",
+        "name": "Outbound",
+        "enabled": true,
+        "weighingType": "Standard",
+        "description": "Outbound shipments and dispatch. Two weighments required (Tare & Gross)."
+      },
+      {
+        "id": "Purchase",
+        "name": "Purchase",
+        "enabled": true,
+        "weighingType": "Standard",
+        "description": "Procurement weighing. First weighment to pending queue, second on return."
+      },
+      {
+        "id": "Sale",
+        "name": "Sale",
+        "enabled": true,
+        "weighingType": "Standard",
+        "description": "Customer sales weighing. First weighment to pending queue, second on return."
+      },
+      {
+        "id": "Cash",
+        "name": "Cash",
+        "enabled": true,
+        "weighingType": "Single",
+        "description": "Immediate cash sale/receipt weighing. Single weighment."
+      },
+      {
+        "id": "Credit",
+        "name": "Credit",
+        "enabled": true,
+        "weighingType": "Standard",
+        "description": "Credit client weighment. First & second weighment with net calculation."
+      },
+      {
+        "id": "Public",
+        "name": "Public",
+        "enabled": true,
+        "weighingType": "Single",
+        "description": "Public weighbridge service for third-party commercial vehicles."
+      },
+      {
+        "id": "Tare Update",
+        "name": "Tare Update",
+        "enabled": true,
+        "weighingType": "Single",
+        "description": "Tare weight calibration. Updates Vehicle Master directly without transaction docket."
+      }
+    ],
+    "logoUrl": "/logo1.svg",
+    "showLogo": true,
+    "logoPosition": "left",
+    "logoHeight": 62,
+    "showLogoOnThermal": true
+  },
+  "cctv_settings": {
+    "enabled": true,
+    "captureOnFirstWeight": true,
+    "captureOnSecondWeight": true,
+    "captureOnSingleWeight": true,
+    "entryCamera": {
+      "enabled": true,
+      "name": "Entry Camera 1 (Scale In)",
+      "cameraType": "Hikvision",
+      "ipAddress": "192.168.200.250",
+      "port": 80,
+      "protocol": "http",
+      "username": "admin",
+      "password": "Danlesco123",
+      "snapshotPath": "/ISAPI/Streaming/channels/101/picture",
+      "fullUrl": "http://admin:Danlesco123@192.168.200.250/ISAPI/Streaming/channels/101/picture",
+      "authMethod": "Auto",
+      "timeout": 4000
+    },
+    "exitCamera": {
+      "enabled": true,
+      "name": "Exit Camera 2 (Scale Out)",
+      "cameraType": "Dahua",
+      "ipAddress": "192.168.1.108",
+      "port": 80,
+      "protocol": "http",
+      "username": "admin",
+      "password": "Danlesco123",
+      "snapshotPath": "/cgi-bin/snapshot.cgi",
+      "fullUrl": "http://admin:Danlesco123@192.168.1.108/cgi-bin/snapshot.cgi",
+      "authMethod": "Auto",
+      "timeout": 4000
+    }
+  },
+  "audit_logs": [
+    {
+      "id": "log_1",
+      "timestamp": "2026-07-06T09:00:00.000Z",
+      "username": "admin",
+      "role": "Admin",
+      "action": "System Init",
+      "module": "System",
+      "details": "Weighbridge Database Initialized successfully."
+    },
+    {
+      "id": "log_2",
+      "timestamp": "2026-07-06T09:15:00.000Z",
+      "username": "operator",
+      "role": "Operator",
+      "action": "Weighment First Weight",
+      "module": "Weighment",
+      "details": "First weight (24500 kg) captured for MH-12-PQ-9876."
+    },
+    {
+      "id": "log_3",
+      "timestamp": "2026-07-06T10:30:00.000Z",
+      "username": "operator",
+      "role": "Operator",
+      "action": "Weighment Second Weight",
+      "module": "Weighment",
+      "details": "Completed transaction WB-20260706-001 with net weight 16000 kg."
+    }
+  ]
+}

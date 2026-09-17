@@ -1,5 +1,6 @@
 import express, { Request, Response } from 'express';
 import path from 'path';
+import fs from 'fs';
 import net from 'net';
 import { createServer as createViteServer } from 'vite';
 import dotenv from 'dotenv';
@@ -16,10 +17,20 @@ DB.init();
 const app = express();
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
-app.use(express.json());
+app.use(express.json({ limit: '25mb' }));
+app.use(express.urlencoded({ extended: true, limit: '25mb' }));
 
-// Serve captured CCTV images
+// Ensure upload directory exists
+const uploadsDir = path.join(process.cwd(), 'data', 'uploads');
+if (!fs.existsSync(uploadsDir)) {
+  fs.mkdirSync(uploadsDir, { recursive: true });
+}
+
+// Serve captured CCTV images and uploaded logos
 app.use('/api/captures', express.static(path.join(process.cwd(), 'data', 'captures')));
+app.use('/api/uploads', express.static(uploadsDir));
+app.use('/public', express.static(path.join(process.cwd(), 'public')));
+app.use(express.static(path.join(process.cwd(), 'public')));
 
 // Helper for audit logs
 const logSystemAction = (req: Request, action: string, module: string, details: string) => {
@@ -620,11 +631,12 @@ app.post('/api/transactions', async (req: Request, res: Response) => {
     driverName, processType, capturedWeight, remarks, entryImagePath, exitImagePath,
     source, destination, udf1, udf2, udf3, udf4, udf5, udf6, udf7,
     weighingProcess,
-    isStable, weightStatus
+    isStable, weightStatus,
+    isManualOverride, overrideReason
   } = req.body;
 
-  // Weight movement / motion protection
-  if (isStable === false || weightStatus === 'M') {
+  // Weight movement / motion protection (unless explicit approved manual override)
+  if (!isManualOverride && (isStable === false || weightStatus === 'M')) {
     res.status(400).json({ 
       error: 'Cannot save transaction: Weight reading is in motion [M]. Scale must reach a stable state [S] before generating a transaction ticket.' 
     });
@@ -692,6 +704,13 @@ app.post('/api/transactions', async (req: Request, res: Response) => {
 
     txs[existingIdx] = completedTx;
     DB.saveTransactions(txs);
+
+    if (isManualOverride) {
+      const userRole = (req.headers['x-user-role'] as string) || 'Operator';
+      DB.logAction(operatorName, userRole, 'Manual Weighment Override', 'Weighment', 
+        `SECURITY AUDIT: Manual weight override applied for vehicle ${completedTx.vehicleNumber} on Ticket ${completedTx.transactionNo}. Overridden Second Weight: ${secondWeightVal} kg. Reason: ${overrideReason || 'Emergency manual override'}`
+      );
+    }
 
     DB.logAction(operatorName, 'Operator', 'Capture Second Weight', 'Weighment', 
       `Completed standard weighment ticket ${completedTx.transactionNo} for vehicle ${completedTx.vehicleNumber}. Net: ${netWeightVal} kg.`
@@ -778,6 +797,13 @@ app.post('/api/transactions', async (req: Request, res: Response) => {
     txs.push(newTx);
     DB.saveTransactions(txs);
 
+    if (isManualOverride) {
+      const userRole = (req.headers['x-user-role'] as string) || 'Operator';
+      DB.logAction(operatorName, userRole, 'Manual Weighment Override', 'Weighment', 
+        `SECURITY AUDIT: Manual weight override applied for vehicle ${vehicleNumber} on Ticket ${transactionNo}. Overridden Weight: ${capturedWeight} kg. Reason: ${overrideReason || 'Emergency manual override'}`
+      );
+    }
+
     DB.logAction(operatorName, 'Operator', 'Create Single Weighment', 'Weighment', 
       `Saved complete single weighment ticket ${transactionNo} for ${vehicleNumber}. Net: ${netWeightVal} kg.`
     );
@@ -830,6 +856,13 @@ app.post('/api/transactions', async (req: Request, res: Response) => {
 
     txs.push(newTx);
     DB.saveTransactions(txs);
+
+    if (isManualOverride) {
+      const userRole = (req.headers['x-user-role'] as string) || 'Operator';
+      DB.logAction(operatorName, userRole, 'Manual Weighment Override', 'Weighment', 
+        `SECURITY AUDIT: Manual weight override applied for vehicle ${vehicleNumber} on First Weight Ticket ${transactionNo}. Overridden Weight: ${capturedWeight} kg. Reason: ${overrideReason || 'Emergency manual override'}`
+      );
+    }
 
     DB.logAction(operatorName, 'Operator', 'Create Pending Weighment', 'Weighment', 
       `Saved first standard weighment ticket ${transactionNo} for vehicle ${vehicleNumber}. Weight: ${capturedWeight} kg. Added to pending list.`
@@ -1225,6 +1258,55 @@ app.post('/api/system-settings', (req: Request, res: Response) => {
   DB.saveSystemSettings(settings);
   logSystemAction(req, 'Update System Settings', 'Settings', `Updated Company to ${settings.companyName}`);
   res.json(settings);
+});
+
+// Admin-Level Logo Upload for Print Slip / Weighment Ticket
+app.post('/api/upload-logo', (req: Request, res: Response) => {
+  try {
+    const { imageBase64, filename } = req.body;
+    if (!imageBase64) {
+      res.status(400).json({ error: 'imageBase64 data is required' });
+      return;
+    }
+
+    const uploadsDir = path.join(process.cwd(), 'data', 'uploads');
+    if (!fs.existsSync(uploadsDir)) {
+      fs.mkdirSync(uploadsDir, { recursive: true });
+    }
+
+    let ext = 'png';
+    let rawData = imageBase64;
+    if (imageBase64.startsWith('data:image/')) {
+      const match = imageBase64.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/);
+      if (match) {
+        ext = match[1] === 'svg+xml' ? 'svg' : (match[1] === 'jpeg' ? 'jpg' : match[1]);
+        rawData = match[2];
+      }
+    }
+
+    const cleanFilename = `ticket_logo_${Date.now()}.${ext}`;
+    const filePath = path.join(uploadsDir, cleanFilename);
+    fs.writeFileSync(filePath, Buffer.from(rawData, 'base64'));
+
+    const publicUrl = `/api/uploads/${cleanFilename}`;
+
+    // Optionally auto-update system settings if requested
+    if (req.body.updateSettings) {
+      const current = DB.getSystemSettings();
+      const updated = {
+        ...current,
+        logoUrl: publicUrl,
+        showLogo: true
+      };
+      DB.saveSystemSettings(updated);
+    }
+
+    logSystemAction(req, 'Upload Print Logo', 'Settings', `Uploaded new print slip logo: ${cleanFilename}`);
+    res.json({ success: true, url: publicUrl, filename: cleanFilename });
+  } catch (err: any) {
+    console.error('Failed to upload logo:', err);
+    res.status(500).json({ error: err?.message || 'Failed to save logo file' });
+  }
 });
 
 // ==========================================

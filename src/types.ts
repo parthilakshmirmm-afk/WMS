@@ -238,6 +238,11 @@ export interface PrintFormatSettings {
   headerSubtitle?: string;
   termsAndConditions?: string;
   signatureTitles?: [string, string, string];
+  showLogo?: boolean;
+  logoUrl?: string;
+  logoPosition?: 'left' | 'center' | 'right';
+  logoHeight?: number;
+  showLogoOnThermal?: boolean;
 }
 
 export interface SystemSettings {
@@ -253,6 +258,11 @@ export interface SystemSettings {
   udfConfigs?: UserDefinedFieldConfig[];
   printFormat?: PrintFormatSettings;
   weighingProcesses?: WeighingProcessConfig[];
+  showLogo?: boolean;
+  logoUrl?: string;
+  logoPosition?: 'left' | 'center' | 'right';
+  logoHeight?: number;
+  showLogoOnThermal?: boolean;
 }
 
 export interface AuditLog {

@@ -81,6 +81,13 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
   const [selectedScaleProtocol, setSelectedScaleProtocol] = useState<'TCP/IP' | 'Serial'>('TCP/IP');
   const [motionTimer, setMotionTimer] = useState<NodeJS.Timeout | null>(null);
 
+  // Manual Weight Override State (Audited for Security)
+  const [isManualOverride, setIsManualOverride] = useState(false);
+  const [showOverrideModal, setShowOverrideModal] = useState(false);
+  const [manualOverrideWeightInput, setManualOverrideWeightInput] = useState('');
+  const [manualOverrideReasonInput, setManualOverrideReasonInput] = useState('');
+  const [activeOverrideReason, setActiveOverrideReason] = useState('');
+
   // Helper to simulate weight movement / motion when vehicle boards scale
   const triggerMotionPeriod = (durationMs = 2800) => {
     setIsStable(false);
@@ -375,12 +382,47 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
     setValidationError('');
     setLookupError('');
     setScaleStability(true);
+    setIsManualOverride(false);
+    setActiveOverrideReason('');
 
     const enabledProcs = weighingProcesses.filter(p => p.enabled);
     if (enabledProcs.length > 0) {
       setSelectedProcess(enabledProcs[0].name);
       setProcessType(enabledProcs[0].weighingType);
     }
+  };
+
+  const handleOpenOverrideModal = () => {
+    setManualOverrideWeightInput(liveWeight > 0 ? String(liveWeight) : '');
+    setManualOverrideReasonInput('');
+    setShowOverrideModal(true);
+  };
+
+  const handleApplyManualOverride = (e: React.FormEvent) => {
+    e.preventDefault();
+    const weightNum = parseFloat(manualOverrideWeightInput);
+    if (isNaN(weightNum) || weightNum <= 0) {
+      setValidationError('Please specify a positive valid weight value for manual override.');
+      return;
+    }
+    if (!manualOverrideReasonInput.trim()) {
+      setValidationError('A mandatory security override reason is required for administrative auditing.');
+      return;
+    }
+    setLiveWeight(weightNum);
+    setIsManualOverride(true);
+    setActiveOverrideReason(manualOverrideReasonInput.trim());
+    setIsStable(true);
+    setShowOverrideModal(false);
+    setSuccessMessage(`Manual weight override calibrated to ${weightNum.toLocaleString()} kg (Reason: ${manualOverrideReasonInput.trim()})`);
+    setTimeout(() => setSuccessMessage(''), 5000);
+  };
+
+  const handleCancelManualOverride = () => {
+    setIsManualOverride(false);
+    setActiveOverrideReason('');
+    setSuccessMessage('Restored digital scale telemetry mode.');
+    setTimeout(() => setSuccessMessage(''), 3000);
   };
 
   const getUdfValue = (id: string): string => {
@@ -492,7 +534,9 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
         udf6,
         udf7,
         isStable: true,
-        weightStatus: 'S'
+        weightStatus: 'S',
+        isManualOverride,
+        overrideReason: isManualOverride ? activeOverrideReason : undefined
       };
 
       const result = await api.saveTransaction(payload);
@@ -686,7 +730,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
             </div>
 
             {/* Micro status ticker under digits */}
-            <div className="text-[9px] font-mono font-black uppercase tracking-wider flex items-center gap-1.5">
+            <div className="text-[9px] font-mono font-black uppercase tracking-wider flex flex-wrap items-center justify-between gap-1.5 w-full pt-1">
               {isStable ? (
                 <span className="text-emerald-400 flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> STABLE WEIGHT LOCKED [S]
@@ -696,7 +740,34 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                   <AlertTriangle className="w-3 h-3 text-amber-400" /> SCALE IN MOTION [M] — CANNOT SAVE
                 </span>
               )}
+
+              <button
+                type="button"
+                onClick={handleOpenOverrideModal}
+                className="inline-flex items-center gap-1 text-[9px] font-mono font-black uppercase tracking-wider px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/50 transition-colors"
+                title="Manually override live scale weight (audited in security log)"
+              >
+                <Sliders className="w-2.5 h-2.5 text-[#F97316]" />
+                {isManualOverride ? 'Edit Override' : 'Manual Override'}
+              </button>
             </div>
+
+            {/* Warning banner when Manual Override is Active */}
+            {isManualOverride && (
+              <div className="w-full mt-1 bg-amber-950/90 border border-amber-500 rounded p-1.5 flex items-center justify-between gap-2 text-[9px] font-mono text-amber-200">
+                <span className="flex items-center gap-1">
+                  <ShieldAlert className="w-3 h-3 text-amber-400 shrink-0" />
+                  <span>OVERRIDE ACTIVE: <strong className="text-white">{activeOverrideReason}</strong></span>
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCancelManualOverride}
+                  className="underline text-amber-300 hover:text-white shrink-0 font-bold"
+                >
+                  Reset Scale
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -1166,6 +1237,92 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
         </div>
 
       </div>
+
+      {/* Manual Weight Override Security Modal */}
+      {showOverrideModal && (
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white border-2 border-slate-950 rounded-xl max-w-md w-full shadow-[8px_8px_0px_#0F172A] p-6 space-y-4 animate-in fade-in zoom-in-95">
+            <div className="flex items-start justify-between border-b-2 border-slate-950 pb-3">
+              <div className="flex items-center gap-2 text-rose-600">
+                <ShieldAlert className="w-5 h-5" />
+                <h3 className="font-black text-slate-900 text-sm uppercase tracking-wider font-mono">
+                  Manual Weight Override
+                </h3>
+              </div>
+              <button 
+                type="button"
+                onClick={() => setShowOverrideModal(false)}
+                className="text-slate-400 hover:text-slate-900 font-bold"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="bg-amber-50 border-2 border-amber-300 p-3 rounded-lg text-[11px] text-amber-900 space-y-1">
+              <p className="font-bold flex items-center gap-1.5 text-amber-950">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                Security Audit Warning
+              </p>
+              <p className="text-slate-700">
+                Manual weight overrides bypass digital scale telemetry. This action will be permanently logged in the 
+                <strong> System Security Audit Trail</strong> with your operator ID, timestamp, and mandatory justification.
+              </p>
+            </div>
+
+            <form onSubmit={handleApplyManualOverride} className="space-y-4">
+              <div>
+                <label className="block text-xs font-black uppercase tracking-wider text-slate-700 font-mono mb-1">
+                  Overridden Weight Value (kg) *
+                </label>
+                <div className="relative">
+                  <input
+                    type="number"
+                    step="1"
+                    min="1"
+                    value={manualOverrideWeightInput}
+                    onChange={e => setManualOverrideWeightInput(e.target.value)}
+                    placeholder="e.g. 28540"
+                    required
+                    className="w-full border-2 border-slate-950 rounded-lg px-3 py-2 text-lg font-mono font-black text-slate-900 focus:bg-amber-50/50"
+                  />
+                  <span className="absolute right-3 top-2.5 text-sm font-mono font-bold text-slate-400">kg</span>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-black uppercase tracking-wider text-slate-700 font-mono mb-1">
+                  Mandatory Override Justification *
+                </label>
+                <textarea
+                  value={manualOverrideReasonInput}
+                  onChange={e => setManualOverrideReasonInput(e.target.value)}
+                  placeholder="e.g., Load cell 2 telemetry cable fault; verified via certified auxiliary axle scale."
+                  rows={3}
+                  required
+                  className="w-full border-2 border-slate-950 rounded-lg p-2.5 text-xs text-slate-900 focus:bg-amber-50/50"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowOverrideModal(false)}
+                  className="px-4 py-2 border-2 border-slate-950 rounded-lg text-xs font-mono font-bold text-slate-700 hover:bg-slate-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white border-2 border-slate-950 rounded-lg text-xs font-mono font-black shadow-[3px_3px_0px_#0F172A] flex items-center gap-1.5"
+                >
+                  <ShieldCheck className="w-4 h-4" />
+                  Apply & Log Override
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
     </div>
   );
