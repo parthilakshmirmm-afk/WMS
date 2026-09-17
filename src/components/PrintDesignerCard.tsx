@@ -113,6 +113,66 @@ export default function PrintDesignerCard({
     }
   };
 
+  // Helper to automatically optimize logo images to web-ready crisp dimensions (max 900x600, ~50kb)
+  const optimizeLogoImage = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+      // If it's an SVG, read raw dataURL directly to keep crisp vector scalability
+      if (file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')) {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as string);
+        reader.onerror = () => reject(new Error('Failed to read SVG vector file'));
+        reader.readAsDataURL(file);
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          try {
+            const MAX_WIDTH = 900;
+            const MAX_HEIGHT = 600;
+            let width = img.width;
+            let height = img.height;
+
+            if (width > MAX_WIDTH || height > MAX_HEIGHT) {
+              const ratio = Math.min(MAX_WIDTH / width, MAX_HEIGHT / height);
+              width = Math.round(width * ratio);
+              height = Math.round(height * ratio);
+            }
+
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              resolve(e.target?.result as string);
+              return;
+            }
+
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(img, 0, 0, width, height);
+
+            const isPng = file.type === 'image/png';
+            // PNG preserves transparency for ticket logos; otherwise high quality JPEG
+            const mimeType = isPng ? 'image/png' : 'image/jpeg';
+            const dataUrl = canvas.toDataURL(mimeType, isPng ? undefined : 0.9);
+            resolve(dataUrl);
+          } catch (canvasErr) {
+            resolve(e.target?.result as string);
+          }
+        };
+        img.onerror = () => {
+          resolve(e.target?.result as string);
+        };
+        img.src = e.target?.result as string;
+      };
+      reader.onerror = () => reject(new Error('Failed to read image file'));
+      reader.readAsDataURL(file);
+    });
+  };
+
   const handleLogoFileChange = async (file: File) => {
     if (!file) return;
 
@@ -121,53 +181,40 @@ export default function PrintDesignerCard({
       return;
     }
 
-    if (file.size > 5 * 1024 * 1024) {
-      onError('File size exceeds 5MB limit. Please choose a smaller image.');
+    if (file.size > 15 * 1024 * 1024) {
+      onError('File size exceeds 15MB limit. Please choose an image under 15MB.');
       return;
     }
 
     setIsUploadingLogo(true);
     try {
-      const reader = new FileReader();
-      reader.onload = async () => {
-        try {
-          const base64Data = reader.result as string;
-          const res = await api.uploadLogo({
-            imageBase64: base64Data,
-            filename: file.name,
-            updateSettings: true
-          });
+      // Optimize image in-browser to crisp, lightweight docket dimensions
+      const base64Data = await optimizeLogoImage(file);
 
-          if (res.success && res.url) {
-            const updated: PrintFormatSettings = {
-              ...printFormat,
-              logoUrl: res.url,
-              showLogo: true
-            };
-            onChangePrintFormat(updated);
-            if (onLogoUploaded) {
-              onLogoUploaded(res.url);
-            }
-            onSuccess(`Company logo "${file.name}" uploaded successfully and applied to print ticket!`);
-          } else {
-            onError('Server did not return a valid logo URL.');
-          }
-        } catch (uploadErr: any) {
-          onError(uploadErr.message || 'Failed to upload logo image');
-        } finally {
-          setIsUploadingLogo(false);
+      const res = await api.uploadLogo({
+        imageBase64: base64Data,
+        filename: file.name,
+        updateSettings: true
+      });
+
+      if (res.success && res.url) {
+        const updated: PrintFormatSettings = {
+          ...printFormat,
+          logoUrl: res.url,
+          showLogo: true
+        };
+        onChangePrintFormat(updated);
+        if (onLogoUploaded) {
+          onLogoUploaded(res.url);
         }
-      };
-
-      reader.onerror = () => {
-        setIsUploadingLogo(false);
-        onError('Failed to read selected image file.');
-      };
-
-      reader.readAsDataURL(file);
-    } catch (err: any) {
+        onSuccess(`Company logo "${file.name}" uploaded successfully and applied to print ticket!`);
+      } else {
+        onError('Server did not return a valid logo URL.');
+      }
+    } catch (uploadErr: any) {
+      onError(uploadErr.message || 'Failed to upload logo image');
+    } finally {
       setIsUploadingLogo(false);
-      onError(err.message || 'Error processing image file');
     }
   };
 
@@ -424,7 +471,7 @@ export default function PrintDesignerCard({
                         </div>
 
                         <p className="text-[10px] text-slate-500 mt-2 leading-relaxed">
-                          Supported: <span className="font-bold text-slate-700">PNG, JPG, SVG, WebP</span> (Max 5MB). Transparent PNG or vector SVG recommended for crisp thermal & laser printing.
+                          Supported: <span className="font-bold text-slate-700">PNG, JPG, SVG, WebP</span> (Up to 15MB, auto-optimized for print dockets). Transparent PNG or vector SVG recommended for crisp thermal & laser printing.
                         </p>
 
                         {/* Optional Direct URL Input */}

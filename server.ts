@@ -17,8 +17,8 @@ DB.init();
 const app = express();
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 
-app.use(express.json({ limit: '25mb' }));
-app.use(express.urlencoded({ extended: true, limit: '25mb' }));
+app.use(express.json({ limit: '50mb' }));
+app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
 // Ensure upload directory exists
 const uploadsDir = path.join(process.cwd(), 'data', 'uploads');
@@ -1253,7 +1253,7 @@ app.get('/api/system-settings', (req: Request, res: Response) => {
   res.json(DB.getSystemSettings());
 });
 
-app.post('/api/system-settings', (req: Request, res: Response) => {
+app.post('/api/system-settings', express.json({ limit: '50mb' }), (req: Request, res: Response) => {
   const settings = req.body;
   DB.saveSystemSettings(settings);
   logSystemAction(req, 'Update System Settings', 'Settings', `Updated Company to ${settings.companyName}`);
@@ -1261,7 +1261,7 @@ app.post('/api/system-settings', (req: Request, res: Response) => {
 });
 
 // Admin-Level Logo Upload for Print Slip / Weighment Ticket
-app.post('/api/upload-logo', (req: Request, res: Response) => {
+app.post('/api/upload-logo', express.json({ limit: '50mb' }), (req: Request, res: Response) => {
   try {
     const { imageBase64, filename } = req.body;
     if (!imageBase64) {
@@ -1510,6 +1510,17 @@ app.put('/api/roles/:id', (req: Request, res: Response) => {
 // ==========================================
 app.get('/api/audit-logs', (req: Request, res: Response) => {
   res.json(DB.getAuditLogs());
+});
+
+// Error handling middleware for body parser errors (such as PayloadTooLargeError)
+app.use((err: any, req: Request, res: Response, next: any) => {
+  if (err && (err.type === 'entity.too.large' || err.status === 413 || err.name === 'PayloadTooLargeError')) {
+    res.status(413).json({
+      error: 'The uploaded file is too large for the network request. Please select an image under 10MB or use SVG format.'
+    });
+    return;
+  }
+  next(err);
 });
 
 // ==========================================
