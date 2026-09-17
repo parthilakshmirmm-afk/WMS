@@ -47,6 +47,7 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
   // Company Settings State
   const [companyName, setCompanyName] = useState('DG Minerals & Cement Corp');
   const [weighbridgeName, setWeighbridgeName] = useState('Weighbridge Gate No. 1');
+  const [logoUrl, setLogoUrl] = useState<string>('/logo1.svg');
 
   // Customizable Ticket settings state
   const [ticketTitle, setTicketTitle] = useState('Weighment Certificate');
@@ -124,6 +125,7 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
 
       setCompanyName(sys.companyName);
       setWeighbridgeName(sys.weighbridgeName);
+      if (sys.logoUrl) setLogoUrl(sys.logoUrl);
       setTicketTitle(sys.ticketTitle || 'Weighment Certificate');
       setTicketFooter(sys.ticketFooter || '');
       setShowRfid(sys.showRfid !== false);
@@ -323,10 +325,12 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
     setSuccessMsg('');
     try {
       const current = await api.getSystemSettings();
+      const currentLogo = printFormat.logoUrl || logoUrl || '/logo1.svg';
       await api.saveSystemSettings({ 
         ...current,
         companyName, 
         weighbridgeName,
+        logoUrl: currentLogo,
         ticketTitle,
         ticketFooter,
         showRfid,
@@ -334,7 +338,10 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
         showTransporter,
         showCctv,
         accentColor,
-        printFormat
+        printFormat: {
+          ...printFormat,
+          logoUrl: currentLogo
+        }
       });
       setSuccessMsg('Branding and customizable ticket configurations saved.');
       onSettingsSaved();
@@ -357,10 +364,12 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
     setSuccessMsg('');
     try {
       const current = await api.getSystemSettings();
+      const currentLogo = printFormat.logoUrl || logoUrl || '/logo1.svg';
       await api.saveSystemSettings({
         ...current,
         companyName,
         weighbridgeName,
+        logoUrl: currentLogo,
         ticketTitle,
         ticketFooter,
         showRfid,
@@ -369,7 +378,10 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
         showCctv,
         accentColor,
         udfConfigs,
-        printFormat
+        printFormat: {
+          ...printFormat,
+          logoUrl: currentLogo
+        }
       });
       setSuccessMsg('Docket Printout Format & 1-Page Layout configuration saved successfully!');
       onSettingsSaved();
@@ -534,13 +546,23 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
             showCctv,
             accentColor,
             udfConfigs,
-            printFormat
+            printFormat,
+            logoUrl: printFormat.logoUrl || logoUrl || '/logo1.svg',
+            showLogo: printFormat.showLogo !== false,
+            logoPosition: printFormat.logoPosition || 'left',
+            logoHeight: printFormat.logoHeight || 60,
+            showLogoOnThermal: printFormat.showLogoOnThermal !== false
           }}
           hasWritePrivilege={hasWritePrivilege()}
           loading={loading}
           onSave={handleSavePrintFormat}
           onSuccess={msg => { setSuccessMsg(msg); setTimeout(() => setSuccessMsg(''), 4000); }}
           onError={msg => { setErrorMsg(msg); setTimeout(() => setErrorMsg(''), 5000); }}
+          onLogoUploaded={newLogoUrl => {
+            setLogoUrl(newLogoUrl);
+            setPrintFormat(prev => ({ ...prev, logoUrl: newLogoUrl, showLogo: true }));
+            onSettingsSaved();
+          }}
         />
       )}
 
@@ -995,6 +1017,34 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
                 onChange={e => setWeighbridgeName(e.target.value)}
                 className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
               />
+            </div>
+
+            {/* Logo Summary & Quick Selector */}
+            <div className="p-3 bg-slate-50 border-2 border-slate-950 rounded-xl flex items-center justify-between gap-3 shadow-[2px_2px_0px_#000]">
+              <div className="flex items-center gap-3">
+                <div className="w-14 h-12 bg-white rounded-lg border border-slate-200 flex items-center justify-center p-1 overflow-hidden">
+                  <img
+                    src={printFormat.logoUrl || logoUrl || '/logo1.svg'}
+                    alt="Company Logo"
+                    className="max-h-full max-w-full object-contain"
+                    onError={(e: any) => { e.target.src = '/logo1.svg'; }}
+                  />
+                </div>
+                <div>
+                  <p className="text-xs font-black text-slate-900 font-mono uppercase">Ticket Print Logo</p>
+                  <p className="text-[10px] text-slate-500 font-medium">
+                    {(printFormat.logoUrl || logoUrl) !== '/logo1.svg' ? 'Custom Logo Uploaded' : 'System Default Logo'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('print_designer')}
+                className="px-3 py-1.5 bg-white hover:bg-slate-100 border-2 border-slate-950 rounded-lg text-xs font-mono font-black uppercase text-[#F97316] flex items-center gap-1.5 shadow-[1px_1px_0px_#000] active:translate-y-[1px] active:shadow-none"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Select Logo in Designer
+              </button>
             </div>
 
             <div className="border-t-2 border-dashed border-slate-200 pt-4 space-y-4">

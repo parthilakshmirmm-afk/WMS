@@ -2,11 +2,12 @@ import React, { useState, useRef } from 'react';
 import { 
   Printer, Eye, ShieldCheck, CheckCircle2, Layers, Sliders, 
   Camera, FileText, Check, ZoomIn, ZoomOut, RefreshCw, Sparkles, AlertCircle,
-  Image as ImageIcon
+  Image as ImageIcon, Upload, RotateCcw, Link2, FileCheck, CheckCircle
 } from 'lucide-react';
 import { PrintFormatSettings, SystemSettings, WeighmentTransaction } from '../types';
 import TicketTemplate, { DEFAULT_PRINT_SETTINGS } from './TicketTemplate';
 import { printDocketTicket } from '../utils/printHelper';
+import { api } from '../utils/api';
 
 interface PrintDesignerCardProps {
   printFormat: PrintFormatSettings;
@@ -17,6 +18,7 @@ interface PrintDesignerCardProps {
   onSave: () => Promise<void>;
   onSuccess: (msg: string) => void;
   onError: (msg: string) => void;
+  onLogoUploaded?: (newLogoUrl: string) => void;
 }
 
 export default function PrintDesignerCard({
@@ -27,13 +29,20 @@ export default function PrintDesignerCard({
   loading,
   onSave,
   onSuccess,
-  onError
+  onError,
+  onLogoUploaded
 }: PrintDesignerCardProps) {
   const [zoomScale, setZoomScale] = useState<number>(0.75);
   const [previewPaper, setPreviewPaper] = useState<'A4' | 'Thermal_3inch'>(
     printFormat.paperSize === 'Thermal_3inch' ? 'Thermal_3inch' : 'A4'
   );
   const previewRef = useRef<HTMLDivElement>(null);
+  const logoFileInputRef = useRef<HTMLInputElement>(null);
+
+  const [isUploadingLogo, setIsUploadingLogo] = useState(false);
+  const [dragOverLogo, setDragOverLogo] = useState(false);
+  const [showUrlInput, setShowUrlInput] = useState(false);
+  const [customLogoUrlInput, setCustomLogoUrlInput] = useState('');
 
   // Realistic sample transaction with two CCTV snapshots to verify exact 1-page fit
   const sampleTransaction: WeighmentTransaction = {
@@ -89,9 +98,115 @@ export default function PrintDesignerCard({
     );
   };
 
+  const effectiveLogoUrl = printFormat.logoUrl || systemSettings.logoUrl || '/logo1.svg';
+
   const currentMergedSettings: SystemSettings = {
     ...systemSettings,
-    printFormat
+    logoUrl: effectiveLogoUrl,
+    showLogo: printFormat.showLogo !== false,
+    logoPosition: printFormat.logoPosition || systemSettings.logoPosition || 'left',
+    logoHeight: printFormat.logoHeight || systemSettings.logoHeight || 60,
+    showLogoOnThermal: printFormat.showLogoOnThermal !== false,
+    printFormat: {
+      ...printFormat,
+      logoUrl: effectiveLogoUrl
+    }
+  };
+
+  const handleLogoFileChange = async (file: File) => {
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      onError('Please select a valid image file (PNG, JPG, JPEG, SVG, WebP)');
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      onError('File size exceeds 5MB limit. Please choose a smaller image.');
+      return;
+    }
+
+    setIsUploadingLogo(true);
+    try {
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          const base64Data = reader.result as string;
+          const res = await api.uploadLogo({
+            imageBase64: base64Data,
+            filename: file.name,
+            updateSettings: true
+          });
+
+          if (res.success && res.url) {
+            const updated: PrintFormatSettings = {
+              ...printFormat,
+              logoUrl: res.url,
+              showLogo: true
+            };
+            onChangePrintFormat(updated);
+            if (onLogoUploaded) {
+              onLogoUploaded(res.url);
+            }
+            onSuccess(`Company logo "${file.name}" uploaded successfully and applied to print ticket!`);
+          } else {
+            onError('Server did not return a valid logo URL.');
+          }
+        } catch (uploadErr: any) {
+          onError(uploadErr.message || 'Failed to upload logo image');
+        } finally {
+          setIsUploadingLogo(false);
+        }
+      };
+
+      reader.onerror = () => {
+        setIsUploadingLogo(false);
+        onError('Failed to read selected image file.');
+      };
+
+      reader.readAsDataURL(file);
+    } catch (err: any) {
+      setIsUploadingLogo(false);
+      onError(err.message || 'Error processing image file');
+    }
+  };
+
+  const handleLogoDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setDragOverLogo(false);
+    if (!hasWritePrivilege) {
+      onError('Administrator privileges required to update logo.');
+      return;
+    }
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      handleLogoFileChange(file);
+    }
+  };
+
+  const handleResetDefaultLogo = () => {
+    const updated: PrintFormatSettings = {
+      ...printFormat,
+      logoUrl: '/logo1.svg',
+      showLogo: true
+    };
+    onChangePrintFormat(updated);
+    if (onLogoUploaded) onLogoUploaded('/logo1.svg');
+    onSuccess('Logo reset to system default logo.');
+  };
+
+  const handleApplyCustomUrl = () => {
+    if (!customLogoUrlInput.trim()) return;
+    const updated: PrintFormatSettings = {
+      ...printFormat,
+      logoUrl: customLogoUrlInput.trim(),
+      showLogo: true
+    };
+    onChangePrintFormat(updated);
+    if (onLogoUploaded) onLogoUploaded(customLogoUrlInput.trim());
+    onSuccess('Custom logo URL applied to print ticket!');
+    setShowUrlInput(false);
+    setCustomLogoUrlInput('');
   };
 
   return (
@@ -179,7 +294,7 @@ export default function PrintDesignerCard({
             </div>
           </div>
 
-          {/* Section: Company Logo Print Configuration */}
+          {/* Section: Company Logo Print Configuration & File Upload */}
           <div className="border-t-2 border-dashed border-slate-300 pt-4">
             <div className="flex items-center justify-between mb-2">
               <label className="text-[11px] font-black text-slate-700 uppercase tracking-wider font-mono flex items-center gap-1.5">
@@ -195,7 +310,7 @@ export default function PrintDesignerCard({
               <label className="flex items-center justify-between cursor-pointer">
                 <div>
                   <p className="text-xs font-bold text-slate-900">Print Company Logo on Slip</p>
-                  <p className="text-[10px] text-slate-500">Renders high-resolution brand logo in ticket header</p>
+                  <p className="text-[10px] text-slate-500">Renders high-resolution brand logo in ticket header across all print formats</p>
                 </div>
                 <input
                   type="checkbox"
@@ -207,6 +322,135 @@ export default function PrintDesignerCard({
 
               {printFormat.showLogo !== false && (
                 <>
+                  {/* --- LOGO IMAGE SELECTION & UPLOAD PANEL --- */}
+                  <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono flex items-center gap-1">
+                        <Upload className="w-3.5 h-3.5 text-[#F97316]" /> Select Logo Image File
+                      </span>
+                      {effectiveLogoUrl !== '/logo1.svg' ? (
+                        <span className="text-[9px] font-mono font-black uppercase text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-300 flex items-center gap-1">
+                          <CheckCircle className="w-3 h-3 text-emerald-600" /> Custom Logo Active
+                        </span>
+                      ) : (
+                        <span className="text-[9px] font-mono font-bold uppercase text-slate-500 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
+                          Default System Logo
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Hidden input for native file dialog */}
+                    <input
+                      type="file"
+                      ref={logoFileInputRef}
+                      accept="image/png,image/jpeg,image/jpg,image/svg+xml,image/webp"
+                      className="hidden"
+                      onChange={e => {
+                        if (e.target.files?.[0]) {
+                          handleLogoFileChange(e.target.files[0]);
+                        }
+                      }}
+                    />
+
+                    {/* Logo Preview & Upload Box */}
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 p-3 bg-slate-50 border-2 border-slate-950 rounded-lg">
+                      {/* Left: Thumbnail Preview */}
+                      <div className="sm:col-span-4 flex flex-col items-center justify-center p-2 bg-white rounded border border-slate-200 min-h-[90px] relative overflow-hidden">
+                        {isUploadingLogo ? (
+                          <div className="flex flex-col items-center gap-1.5 text-center">
+                            <RefreshCw className="w-5 h-5 text-[#F97316] animate-spin" />
+                            <span className="text-[10px] font-mono font-black text-slate-600">Uploading...</span>
+                          </div>
+                        ) : (
+                          <>
+                            <img
+                              src={effectiveLogoUrl}
+                              alt="Current Print Logo"
+                              className="max-h-[65px] max-w-full object-contain"
+                              onError={(e: any) => {
+                                e.target.src = '/logo1.svg';
+                              }}
+                            />
+                            <span className="text-[8px] font-mono text-slate-400 mt-1 truncate max-w-full px-1">
+                              {effectiveLogoUrl.split('/').pop()}
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      {/* Right: Upload Actions & Drag Zone */}
+                      <div 
+                        onDragOver={e => { e.preventDefault(); setDragOverLogo(true); }}
+                        onDragLeave={() => setDragOverLogo(false)}
+                        onDrop={handleLogoDrop}
+                        className={`sm:col-span-8 flex flex-col justify-center p-3 rounded border-2 border-dashed transition-all ${
+                          dragOverLogo 
+                            ? 'border-[#F97316] bg-orange-50/60' 
+                            : 'border-slate-300 bg-white hover:border-slate-400'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={!hasWritePrivilege || isUploadingLogo}
+                            onClick={() => logoFileInputRef.current?.click()}
+                            className="bento-btn-primary px-3 py-1.5 text-xs font-mono font-black uppercase tracking-wider flex items-center gap-1.5 shadow-[2px_2px_0px_#000] disabled:opacity-50"
+                          >
+                            <Upload className="w-3.5 h-3.5" />
+                            {isUploadingLogo ? 'Processing Image...' : 'Select Image File'}
+                          </button>
+
+                          {effectiveLogoUrl !== '/logo1.svg' && (
+                            <button
+                              type="button"
+                              disabled={!hasWritePrivilege || isUploadingLogo}
+                              onClick={handleResetDefaultLogo}
+                              className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 border-2 border-slate-950 text-slate-800 rounded text-[10px] font-mono font-black uppercase flex items-center gap-1 transition-all"
+                              title="Revert back to default built-in logo"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              Reset Default
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => setShowUrlInput(!showUrlInput)}
+                            className="px-2 py-1 text-[10px] font-mono font-bold text-slate-500 hover:text-slate-900 underline flex items-center gap-1"
+                          >
+                            <Link2 className="w-3 h-3" />
+                            {showUrlInput ? 'Hide URL' : 'Use Direct URL'}
+                          </button>
+                        </div>
+
+                        <p className="text-[10px] text-slate-500 mt-2 leading-relaxed">
+                          Supported: <span className="font-bold text-slate-700">PNG, JPG, SVG, WebP</span> (Max 5MB). Transparent PNG or vector SVG recommended for crisp thermal & laser printing.
+                        </p>
+
+                        {/* Optional Direct URL Input */}
+                        {showUrlInput && (
+                          <div className="flex gap-1.5 mt-2 pt-2 border-t border-slate-200 animate-in fade-in duration-100">
+                            <input
+                              type="text"
+                              placeholder="https://example.com/logo.png or /logo1.svg"
+                              value={customLogoUrlInput}
+                              onChange={e => setCustomLogoUrlInput(e.target.value)}
+                              className="flex-1 p-1.5 bg-slate-50 border border-slate-950 rounded text-xs font-mono"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleApplyCustomUrl}
+                              className="px-2.5 py-1 bg-slate-950 text-white rounded text-[10px] font-mono font-black uppercase"
+                            >
+                              Apply
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Thermal Roll Option */}
                   <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
                     <div>
                       <p className="text-xs font-bold text-slate-900">Include Logo on Thermal Roll</p>
@@ -220,6 +464,7 @@ export default function PrintDesignerCard({
                     />
                   </div>
 
+                  {/* Alignment & Height Controls */}
                   <div className="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-[10px] font-black text-slate-600 uppercase tracking-wider font-mono mb-1">

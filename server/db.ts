@@ -438,8 +438,12 @@ export class DB {
     const sqlitePath = path.join(DATA_DIR, 'weighbridge.sqlite');
     
     try {
-      // Dynamically load sqlite3
-      const sqlite3Module = await import('sqlite3');
+      // Dynamically load sqlite3 if installed in environment
+      const sqlite3Module: any = await (import(/* @vite-ignore */ 'sqlite3' as string).catch(() => null));
+      if (!sqlite3Module) {
+        console.log(`[Storage Engine] Local Persistent Storage ACTIVE (${JSON_DB_PATH}). All transactions, master registers, and settings are preserved.`);
+        return;
+      }
       const sqlite3 = sqlite3Module.default || sqlite3Module;
       
       sqliteDB = new sqlite3.Database(sqlitePath, (err: any) => {
