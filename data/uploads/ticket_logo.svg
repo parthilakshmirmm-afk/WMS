@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 823 682" width="100%" height="100%">
+  <defs>
+    <style>
+      .red-stroke { stroke: #E60000; stroke-width: 28; stroke-linecap: round; fill: none; }
+      .red-fill { fill: #E60000; }
+      .black-fill { fill: #000000; }
+    </style>
+  </defs>
+
+  <!-- Circular Red Outer Ring with Counter-Clockwise Arrow at Top -->
+  <g id="outer-arrow-ring">
+    <!-- Circular track broken at top for arrow -->
+    <path d="M 435 60 A 285 285 0 1 1 370 65" 
+          fill="none" 
+          stroke="#E60000" 
+          stroke-width="28" 
+          stroke-linecap="round" />
+    
+    <!-- Arrowhead at Top pointing Left -->
+    <polygon points="345,64 455,10 425,72 455,125" fill="#E60000" />
+  </g>
+
+  <!-- Interlocking Slanted DG Monogram -->
+  <g id="dg-monogram" transform="translate(160, 195) skewX(-14)">
+    <!-- Red Letter D -->
+    <path class="red-fill" d="
+      M 20 28 
+      L 155 28 
+      C 225 28 260 70 240 145 
+      C 225 200 185 240 115 240 
+      L 20 240 
+      Z 
+      M 80 85 
+      L 80 183 
+      L 125 183 
+      C 165 183 185 160 195 130 
+      C 205 95 185 85 145 85 
+      Z
+    " />
+
+    <!-- Black Letter G Interlocking -->
+    <path class="black-fill" d="
+      M 315 28 
+      C 240 28 190 75 175 145 
+      C 160 215 210 240 290 240 
+      C 345 240 385 220 405 195 
+      L 355 195 
+      C 340 205 315 215 280 215 
+      C 230 215 205 185 212 145 
+      C 220 100 250 55 310 55 
+      C 345 55 375 75 390 100 
+      L 445 68 
+      C 415 40 370 28 315 28 
+      Z
+      M 270 120 
+      L 435 120 
+      L 435 175 
+      L 345 175 
+      L 345 145 
+      L 270 145 
+      Z
+    " />
+  </g>
+</svg>

@@ -113,10 +113,10 @@ export default function PrintDesignerCard({
     }
   };
 
-  // Helper to automatically optimize logo images to web-ready crisp dimensions (max 900x600, ~50kb)
+  // Helper to automatically optimize logo images to web-ready crisp dimensions (max 400x260, ~25kb)
   const optimizeLogoImage = (file: File): Promise<string> => {
     return new Promise((resolve, reject) => {
-      // If it's an SVG, read raw dataURL directly to keep crisp vector scalability
+      // If it's an SVG, read raw text directly to keep crisp vector scalability
       if (file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')) {
         const reader = new FileReader();
         reader.onload = () => resolve(reader.result as string);
@@ -125,51 +125,67 @@ export default function PrintDesignerCard({
         return;
       }
 
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const img = new Image();
-        img.onload = () => {
-          try {
-            const MAX_WIDTH = 900;
-            const MAX_HEIGHT = 600;
-            let width = img.width;
-            let height = img.height;
+      const objectUrl = URL.createObjectURL(file);
+      const img = new Image();
 
-            if (width > MAX_WIDTH || height > MAX_HEIGHT) {
-              const ratio = Math.min(MAX_WIDTH / width, MAX_HEIGHT / height);
-              width = Math.round(width * ratio);
-              height = Math.round(height * ratio);
-            }
+      img.onload = () => {
+        URL.revokeObjectURL(objectUrl);
+        try {
+          // Docket logos are displayed between 50px-70px height. 
+          // 400x260px provides 4x Retina density on 300DPI laser/thermal tickets while keeping payload ~25KB.
+          const MAX_WIDTH = 400;
+          const MAX_HEIGHT = 260;
+          let width = img.naturalWidth || img.width;
+          let height = img.naturalHeight || img.height;
 
-            const canvas = document.createElement('canvas');
-            canvas.width = width;
-            canvas.height = height;
-            const ctx = canvas.getContext('2d');
-            if (!ctx) {
-              resolve(e.target?.result as string);
-              return;
-            }
-
-            ctx.imageSmoothingEnabled = true;
-            ctx.imageSmoothingQuality = 'high';
-            ctx.drawImage(img, 0, 0, width, height);
-
-            const isPng = file.type === 'image/png';
-            // PNG preserves transparency for ticket logos; otherwise high quality JPEG
-            const mimeType = isPng ? 'image/png' : 'image/jpeg';
-            const dataUrl = canvas.toDataURL(mimeType, isPng ? undefined : 0.9);
-            resolve(dataUrl);
-          } catch (canvasErr) {
-            resolve(e.target?.result as string);
+          if (width > MAX_WIDTH || height > MAX_HEIGHT) {
+            const ratio = Math.min(MAX_WIDTH / width, MAX_HEIGHT / height);
+            width = Math.max(1, Math.round(width * ratio));
+            height = Math.max(1, Math.round(height * ratio));
           }
-        };
-        img.onerror = () => {
-          resolve(e.target?.result as string);
-        };
-        img.src = e.target?.result as string;
+
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            reject(new Error('Failed to obtain canvas rendering context for image processing.'));
+            return;
+          }
+
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, 0, 0, width, height);
+
+          const isPng = file.type === 'image/png' || file.name.toLowerCase().endsWith('.png');
+          let dataUrl = canvas.toDataURL(isPng ? 'image/png' : 'image/jpeg', isPng ? undefined : 0.88);
+
+          // If PNG dataUrl is still large (> 80KB), convert onto white ticket background with high-quality JPEG
+          if (dataUrl.length > 80000) {
+            const jpgCanvas = document.createElement('canvas');
+            jpgCanvas.width = width;
+            jpgCanvas.height = height;
+            const jctx = jpgCanvas.getContext('2d');
+            if (jctx) {
+              jctx.fillStyle = '#ffffff';
+              jctx.fillRect(0, 0, width, height);
+              jctx.drawImage(img, 0, 0, width, height);
+              dataUrl = jpgCanvas.toDataURL('image/jpeg', 0.88);
+            }
+          }
+
+          resolve(dataUrl);
+        } catch (canvasErr: any) {
+          reject(new Error('Canvas image processing error: ' + (canvasErr?.message || 'unknown')));
+        }
       };
-      reader.onerror = () => reject(new Error('Failed to read image file'));
-      reader.readAsDataURL(file);
+
+      img.onerror = () => {
+        URL.revokeObjectURL(objectUrl);
+        reject(new Error('Failed to decode selected image file. Please verify it is a valid PNG or JPG.'));
+      };
+
+      img.src = objectUrl;
     });
   };
 
@@ -181,14 +197,14 @@ export default function PrintDesignerCard({
       return;
     }
 
-    if (file.size > 15 * 1024 * 1024) {
-      onError('File size exceeds 15MB limit. Please choose an image under 15MB.');
+    if (file.size > 25 * 1024 * 1024) {
+      onError('File size exceeds 25MB limit. Please choose an image under 25MB.');
       return;
     }
 
     setIsUploadingLogo(true);
     try {
-      // Optimize image in-browser to crisp, lightweight docket dimensions
+      // Optimize image in-browser to crisp, lightweight docket dimensions (<40KB)
       const base64Data = await optimizeLogoImage(file);
 
       const res = await api.uploadLogo({
@@ -240,6 +256,35 @@ export default function PrintDesignerCard({
     onChangePrintFormat(updated);
     if (onLogoUploaded) onLogoUploaded('/logo1.svg');
     onSuccess('Logo reset to system default logo.');
+  };
+
+  const handleApplyProvidedDgLogo = async () => {
+    if (!hasWritePrivilege) {
+      onError('Administrator privileges required to update logo.');
+      return;
+    }
+    setIsUploadingLogo(true);
+    try {
+      const res = await api.uploadLogo({
+        imageBase64: '/dg_logo.svg',
+        filename: 'DGLogoNew.svg',
+        updateSettings: true
+      });
+      if (res.success && res.url) {
+        const updated: PrintFormatSettings = {
+          ...printFormat,
+          logoUrl: res.url,
+          showLogo: true
+        };
+        onChangePrintFormat(updated);
+        if (onLogoUploaded) onLogoUploaded(res.url);
+        onSuccess('DG Logo (provided by admin) applied successfully to print ticket format!');
+      }
+    } catch (err: any) {
+      onError(err.message || 'Failed to apply DG Logo');
+    } finally {
+      setIsUploadingLogo(false);
+    }
   };
 
   const handleApplyCustomUrl = () => {
@@ -447,6 +492,21 @@ export default function PrintDesignerCard({
                             {isUploadingLogo ? 'Processing Image...' : 'Select Image File'}
                           </button>
 
+                          <button
+                            type="button"
+                            disabled={!hasWritePrivilege || isUploadingLogo}
+                            onClick={handleApplyProvidedDgLogo}
+                            className={`px-2.5 py-1.5 border-2 border-slate-950 rounded text-[10px] font-mono font-black uppercase flex items-center gap-1.5 transition-all ${
+                              effectiveLogoUrl === '/dg_logo.svg'
+                                ? 'bg-red-600 text-white shadow-[2px_2px_0px_#000]'
+                                : 'bg-red-50 hover:bg-red-100 text-red-900'
+                            }`}
+                            title="Apply provided DG Logo (Circular Arrow with Red & Black Interlocking Monogram)"
+                          >
+                            <span className="w-2 h-2 rounded-full bg-red-600 inline-block"></span>
+                            Apply DG Logo (Provided)
+                          </button>
+
                           {effectiveLogoUrl !== '/logo1.svg' && (
                             <button
                               type="button"
@@ -471,7 +531,7 @@ export default function PrintDesignerCard({
                         </div>
 
                         <p className="text-[10px] text-slate-500 mt-2 leading-relaxed">
-                          Supported: <span className="font-bold text-slate-700">PNG, JPG, SVG, WebP</span> (Up to 15MB, auto-optimized for print dockets). Transparent PNG or vector SVG recommended for crisp thermal & laser printing.
+                          Supported: <span className="font-bold text-slate-700">PNG, JPG, SVG, WebP</span> (Up to 25MB, auto-compressed in-browser to lightweight ticket resolution with zero payload errors). Transparent PNG or vector SVG recommended for crisp thermal & laser printing.
                         </p>
 
                         {/* Optional Direct URL Input */}

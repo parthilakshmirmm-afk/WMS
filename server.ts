@@ -1274,29 +1274,74 @@ app.post('/api/upload-logo', express.json({ limit: '50mb' }), (req: Request, res
       fs.mkdirSync(uploadsDir, { recursive: true });
     }
 
+    // Direct path or preset URL reference
+    if (typeof imageBase64 === 'string' && (imageBase64.startsWith('/') || imageBase64.startsWith('http'))) {
+      if (req.body.updateSettings) {
+        const current = DB.getSystemSettings();
+        const updated = {
+          ...current,
+          logoUrl: imageBase64,
+          showLogo: true,
+          printFormat: {
+            ...(current.printFormat || {}),
+            logoUrl: imageBase64,
+            showLogo: true
+          }
+        };
+        DB.saveSystemSettings(updated);
+      }
+      logSystemAction(req, 'Update Print Logo', 'Settings', `Applied preset print slip logo: ${imageBase64}`);
+      res.json({ success: true, url: imageBase64, filename: imageBase64.split('/').pop() || 'logo' });
+      return;
+    }
+
     let ext = 'png';
-    let rawData = imageBase64;
-    if (imageBase64.startsWith('data:image/')) {
+    let fileBuffer: Buffer;
+
+    if (imageBase64.startsWith('data:image/svg+xml;utf8,') || imageBase64.startsWith('<svg')) {
+      ext = 'svg';
+      const svgText = imageBase64.startsWith('data:image/svg+xml;utf8,') 
+        ? decodeURIComponent(imageBase64.replace('data:image/svg+xml;utf8,', ''))
+        : imageBase64;
+      fileBuffer = Buffer.from(svgText, 'utf-8');
+    } else if (imageBase64.startsWith('data:image/')) {
       const match = imageBase64.match(/^data:image\/([a-zA-Z0-9+.-]+);base64,(.+)$/);
       if (match) {
         ext = match[1] === 'svg+xml' ? 'svg' : (match[1] === 'jpeg' ? 'jpg' : match[1]);
-        rawData = match[2];
+        fileBuffer = Buffer.from(match[2], 'base64');
+      } else {
+        fileBuffer = Buffer.from(imageBase64, 'base64');
       }
+    } else {
+      fileBuffer = Buffer.from(imageBase64, 'base64');
     }
 
     const cleanFilename = `ticket_logo_${Date.now()}.${ext}`;
     const filePath = path.join(uploadsDir, cleanFilename);
-    fs.writeFileSync(filePath, Buffer.from(rawData, 'base64'));
+    fs.writeFileSync(filePath, fileBuffer);
 
     const publicUrl = `/api/uploads/${cleanFilename}`;
 
-    // Optionally auto-update system settings if requested
+    // Also copy to public directory for static asset fallback if available
+    try {
+      const publicDir = path.join(process.cwd(), 'public');
+      if (fs.existsSync(publicDir)) {
+        fs.writeFileSync(path.join(publicDir, cleanFilename), fileBuffer);
+      }
+    } catch (e) {}
+
+    // Auto-update system settings if requested
     if (req.body.updateSettings) {
       const current = DB.getSystemSettings();
       const updated = {
         ...current,
         logoUrl: publicUrl,
-        showLogo: true
+        showLogo: true,
+        printFormat: {
+          ...(current.printFormat || {}),
+          logoUrl: publicUrl,
+          showLogo: true
+        }
       };
       DB.saveSystemSettings(updated);
     }

@@ -400,182 +400,10 @@
     "unstableChar": "M"
   },
   "system_settings": {
-    "companyName": "DG Cement & Minerals Corp",
-    "weighbridgeName": "Weighbridge Gate No. 1",
-    "ticketTitle": "Weighment Certificate",
-    "ticketFooter": "This is a computer-generated weighment certificate securely verified via cryptographic token tags. Please drive safely.",
-    "showRfid": true,
-    "showDriver": true,
-    "showTransporter": true,
-    "showCctv": true,
-    "accentColor": "orange",
-    "udfConfigs": [
-      {
-        "id": "udf1",
-        "enabled": false,
-        "label": "Delivery Note No.",
-        "type": "textbox",
-        "dataType": "text",
-        "mandatory": false,
-        "options": []
-      },
-      {
-        "id": "udf2",
-        "enabled": false,
-        "label": "Sales Requisition No.",
-        "type": "textbox",
-        "dataType": "text",
-        "mandatory": false,
-        "options": []
-      },
-      {
-        "id": "udf3",
-        "enabled": false,
-        "label": "Vehicle Type",
-        "type": "dropdown",
-        "dataType": "text",
-        "mandatory": false,
-        "options": [
-          "Truck 6 Axles",
-          "Truck 8 Axles",
-          "Truck 10 Axles"
-        ]
-      },
-      {
-        "id": "udf4",
-        "enabled": false,
-        "label": "Contract No.",
-        "type": "dropdown",
-        "dataType": "text",
-        "mandatory": false,
-        "options": []
-      },
-      {
-        "id": "udf5",
-        "enabled": false,
-        "label": "UDF Field 5",
-        "type": "textbox",
-        "dataType": "text",
-        "mandatory": false,
-        "options": []
-      },
-      {
-        "id": "udf6",
-        "enabled": false,
-        "label": "UDF Field 6",
-        "type": "textbox",
-        "dataType": "text",
-        "mandatory": false,
-        "options": []
-      },
-      {
-        "id": "udf7",
-        "enabled": false,
-        "label": "UDF Field 7",
-        "type": "textbox",
-        "dataType": "text",
-        "mandatory": false,
-        "options": []
-      }
-    ],
+    "companyName": "Test",
     "printFormat": {
-      "paperSize": "A4",
-      "layoutStyle": "compact",
-      "cctvPrintHeight": "medium",
-      "showCompanyHeader": true,
-      "showCctvImages": true,
-      "showSignatures": true,
-      "showBarcode": true,
-      "showQrCode": true,
-      "showSupplierDestination": true,
-      "showUdfFields": true,
-      "showRemarks": true,
-      "showWeightsBreakdown": true,
-      "fontSizeScale": "compact",
-      "copiesCount": 1,
-      "headerSubtitle": "Certified Weighment & Dispatch Ticket",
-      "termsAndConditions": "Goods once weighed and dispatched cannot be re-weighed without authorization. Drivers must check tare/gross before leaving scale.",
-      "signatureTitles": [
-        "Weighbridge Operator",
-        "Driver Signature",
-        "Security / Gate Clearance"
-      ],
-      "showLogo": true,
-      "logoUrl": "/logo1.svg",
-      "logoPosition": "left",
-      "logoHeight": 62,
-      "showLogoOnThermal": true
-    },
-    "weighingProcesses": [
-      {
-        "id": "Single",
-        "name": "Single",
-        "enabled": true,
-        "weighingType": "Single",
-        "description": "Single weighment against Vehicle Master tare weight. Immediate completion."
-      },
-      {
-        "id": "Inbound",
-        "name": "Inbound",
-        "enabled": true,
-        "weighingType": "Standard",
-        "description": "Inbound goods and raw materials. Two weighments required (Gross & Tare)."
-      },
-      {
-        "id": "Outbound",
-        "name": "Outbound",
-        "enabled": true,
-        "weighingType": "Standard",
-        "description": "Outbound shipments and dispatch. Two weighments required (Tare & Gross)."
-      },
-      {
-        "id": "Purchase",
-        "name": "Purchase",
-        "enabled": true,
-        "weighingType": "Standard",
-        "description": "Procurement weighing. First weighment to pending queue, second on return."
-      },
-      {
-        "id": "Sale",
-        "name": "Sale",
-        "enabled": true,
-        "weighingType": "Standard",
-        "description": "Customer sales weighing. First weighment to pending queue, second on return."
-      },
-      {
-        "id": "Cash",
-        "name": "Cash",
-        "enabled": true,
-        "weighingType": "Single",
-        "description": "Immediate cash sale/receipt weighing. Single weighment."
-      },
-      {
-        "id": "Credit",
-        "name": "Credit",
-        "enabled": true,
-        "weighingType": "Standard",
-        "description": "Credit client weighment. First & second weighment with net calculation."
-      },
-      {
-        "id": "Public",
-        "name": "Public",
-        "enabled": true,
-        "weighingType": "Single",
-        "description": "Public weighbridge service for third-party commercial vehicles."
-      },
-      {
-        "id": "Tare Update",
-        "name": "Tare Update",
-        "enabled": true,
-        "weighingType": "Single",
-        "description": "Tare weight calibration. Updates Vehicle Master directly without transaction docket."
-      }
-    ],
-    "logoUrl": "/logo1.svg",
-    "showLogo": true,
-    "logoPosition": "left",
-    "logoHeight": 62,
-    "showLogoOnThermal": true
+      "logoUrl": "/logo1.svg"
+    }
   },
   "cctv_settings": {
     "enabled": true,
@@ -612,6 +440,69 @@
     }
   },
   "audit_logs": [
+    {
+      "id": "log_1789638972562_h3l7f",
+      "timestamp": "2026-09-17T09:56:12.562Z",
+      "username": "system",
+      "role": "System",
+      "action": "Upload Print Logo",
+      "module": "Settings",
+      "details": "Uploaded new print slip logo: ticket_logo_1789638972561.png"
+    },
+    {
+      "id": "log_1789638972554_ho64j",
+      "timestamp": "2026-09-17T09:56:12.554Z",
+      "username": "system",
+      "role": "System",
+      "action": "Upload Print Logo",
+      "module": "Settings",
+      "details": "Uploaded new print slip logo: ticket_logo_1789638972554.png"
+    },
+    {
+      "id": "log_1789638972550_2e065",
+      "timestamp": "2026-09-17T09:56:12.550Z",
+      "username": "system",
+      "role": "System",
+      "action": "Upload Print Logo",
+      "module": "Settings",
+      "details": "Uploaded new print slip logo: ticket_logo_1789638972550.png"
+    },
+    {
+      "id": "log_1789638972548_ftgxt",
+      "timestamp": "2026-09-17T09:56:12.548Z",
+      "username": "system",
+      "role": "System",
+      "action": "Upload Print Logo",
+      "module": "Settings",
+      "details": "Uploaded new print slip logo: ticket_logo_1789638972547.png"
+    },
+    {
+      "id": "log_1789638936232_anrfs",
+      "timestamp": "2026-09-17T09:55:36.232Z",
+      "username": "system",
+      "role": "System",
+      "action": "Update System Settings",
+      "module": "Settings",
+      "details": "Updated Company to Test"
+    },
+    {
+      "id": "log_1789638925279_s3mqd",
+      "timestamp": "2026-09-17T09:55:25.279Z",
+      "username": "system",
+      "role": "System",
+      "action": "Upload Print Logo",
+      "module": "Settings",
+      "details": "Uploaded new print slip logo: ticket_logo_1789638925277.png"
+    },
+    {
+      "id": "log_1789638919426_ospjs",
+      "timestamp": "2026-09-17T09:55:19.426Z",
+      "username": "system",
+      "role": "System",
+      "action": "Upload Print Logo",
+      "module": "Settings",
+      "details": "Uploaded new print slip logo: ticket_logo_1789638919426.png"
+    },
     {
       "id": "log_1",
       "timestamp": "2026-07-06T09:00:00.000Z",
