@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Play, Radio, Search, ShieldCheck, Check, AlertTriangle, RefreshCw, Layers,
-  Camera, FileText, Printer, ChevronRight, User, Trash2, ShieldAlert, BadgeInfo, Sliders, GitBranch
+  Camera, FileText, Printer, ChevronRight, User, Trash2, ShieldAlert, BadgeInfo, Sliders, GitBranch,
+  Pencil, Lock
 } from 'lucide-react';
 import { api } from '../utils/api';
 import { 
@@ -356,6 +357,46 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
 
     setSuccessMessage(`Loaded standard ticket ${tx.transactionNo} for vehicle second weighment`);
     setTimeout(() => setSuccessMessage(''), 4000);
+  };
+
+  // Update Pending Docket Metadata (Weights and Timestamps remain locked)
+  const handleUpdatePendingDocket = async () => {
+    if (!activePendingTx) return;
+    if (!vehicleNumber.trim()) {
+      setValidationError('Vehicle Registration is mandatory.');
+      return;
+    }
+    const custObj = customers.find(c => c.id === selectedCustomerId);
+    const matObj = materials.find(m => m.id === selectedMaterialId);
+    const transObj = transporters.find(t => t.id === selectedTransporterId);
+
+    setLoading(true);
+    setValidationError('');
+    try {
+      const updated = await api.updateTransaction(activePendingTx.id, {
+        vehicleNumber: vehicleNumber.toUpperCase().trim(),
+        rfidTag: rfidTagSearch.trim() || undefined,
+        customerName: custObj ? custObj.customerName : (activePendingTx.customerName || ''),
+        materialName: matObj ? matObj.materialName : (activePendingTx.materialName || ''),
+        transporterName: transObj ? transObj.transporterName : (activePendingTx.transporterName || ''),
+        driverName: selectedDriverId || activePendingTx.driverName || '',
+        weighingProcess: selectedProcess,
+        source: source || undefined,
+        destination: destination || undefined,
+        remarks: remarks || undefined,
+        udf1, udf2, udf3, udf4, udf5, udf6, udf7
+      });
+
+      setActivePendingTx(updated);
+      setSuccessMessage(`Pending docket #${updated.transactionNo} metadata updated. Scale weights remain tamper-proof.`);
+      const pTxs = await api.getPendingTransactions();
+      setPendingTxs(pTxs);
+      setTimeout(() => setSuccessMessage(''), 4000);
+    } catch (err: any) {
+      setValidationError(err.message || 'Failed to update docket info.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   // Reset screen inputs
@@ -1118,13 +1159,27 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
               </span>
             </div>
 
-            <div className="flex items-center gap-3 w-full sm:w-auto justify-end">
+            <div className="flex items-center gap-3 w-full sm:w-auto justify-end flex-wrap">
               <button 
                 onClick={handleClearForm}
                 className="px-4 py-2.5 bg-white text-slate-900 border-2 border-slate-950 font-bold rounded-lg hover:bg-slate-50 shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none text-xs font-mono uppercase"
               >
                 Clear Form
               </button>
+
+              {activePendingTx && (
+                <button
+                  type="button"
+                  onClick={handleUpdatePendingDocket}
+                  disabled={loading}
+                  className="px-4 py-2.5 bg-amber-400 hover:bg-amber-300 text-slate-950 font-black rounded-lg border-2 border-slate-950 shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none text-xs font-mono uppercase flex items-center gap-1.5 transition-all"
+                  title="Update docket metadata without completing 2nd weighment (Scale Weights Locked)"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                  Update Docket Info
+                </button>
+              )}
+
               <button
                 onClick={handleSaveTransaction}
                 disabled={loading}

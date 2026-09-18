@@ -111,6 +111,7 @@ export const api = {
   // Transactions
   getTransactions: () => request<any[]>('/api/transactions'),
   saveTransaction: (body: any) => request<any>('/api/transactions', { method: 'POST', body: JSON.stringify(body) }),
+  updateTransaction: (id: string, body: any) => request<any>(`/api/transactions/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   cancelTransaction: (id: string, reason: string) => request<any>(`/api/transactions/${id}/cancel`, { method: 'PUT', body: JSON.stringify({ reason }) }),
   getPendingTransactions: () => request<any[]>('/api/transactions/pending'),
   tareUpdate: (body: { vehicleNumber: string; capturedWeight: number; remarks?: string }) => 

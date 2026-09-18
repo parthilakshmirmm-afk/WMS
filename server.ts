@@ -910,6 +910,100 @@ app.put('/api/transactions/:id/cancel', (req: Request, res: Response) => {
   res.json(txs[idx]);
 });
 
+// EDIT TRANSACTION METADATA (Excluding Weights and Timestamps)
+app.put('/api/transactions/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const txs = DB.getTransactions();
+  const idx = txs.findIndex(t => t.id === id);
+
+  if (idx === -1) {
+    res.status(404).json({ error: 'Transaction not found' });
+    return;
+  }
+
+  const existingTx = txs[idx];
+  const operatorName = (req.headers['x-user-name'] as string) || 'operator';
+  const userRole = (req.headers['x-user-role'] as string) || 'Operator';
+
+  const {
+    vehicleNumber,
+    rfidTag,
+    customerName,
+    materialName,
+    transporterName,
+    driverName,
+    weighingProcess,
+    source,
+    destination,
+    remarks,
+    udf1, udf2, udf3, udf4, udf5, udf6, udf7
+  } = req.body;
+
+  const changes: string[] = [];
+
+  if (vehicleNumber !== undefined && vehicleNumber.trim() && vehicleNumber !== existingTx.vehicleNumber) {
+    changes.push(`Vehicle: ${existingTx.vehicleNumber} → ${vehicleNumber.trim()}`);
+    existingTx.vehicleNumber = vehicleNumber.trim();
+  }
+  if (rfidTag !== undefined && rfidTag !== existingTx.rfidTag) {
+    changes.push(`RFID: ${existingTx.rfidTag || 'None'} → ${rfidTag}`);
+    existingTx.rfidTag = rfidTag;
+  }
+  if (customerName !== undefined && customerName !== existingTx.customerName) {
+    changes.push(`Company: ${existingTx.customerName || 'None'} → ${customerName}`);
+    existingTx.customerName = customerName;
+  }
+  if (materialName !== undefined && materialName !== existingTx.materialName) {
+    changes.push(`Material: ${existingTx.materialName || 'None'} → ${materialName}`);
+    existingTx.materialName = materialName;
+  }
+  if (transporterName !== undefined && transporterName !== existingTx.transporterName) {
+    changes.push(`Transporter: ${existingTx.transporterName || 'None'} → ${transporterName}`);
+    existingTx.transporterName = transporterName;
+  }
+  if (driverName !== undefined && driverName !== existingTx.driverName) {
+    changes.push(`Driver: ${existingTx.driverName || 'None'} → ${driverName}`);
+    existingTx.driverName = driverName;
+  }
+  if (weighingProcess !== undefined && weighingProcess !== existingTx.weighingProcess) {
+    changes.push(`Weighing Process: ${existingTx.weighingProcess || existingTx.processType} → ${weighingProcess}`);
+    existingTx.weighingProcess = weighingProcess;
+  }
+  if (source !== undefined && source !== existingTx.source) {
+    changes.push(`Source: ${existingTx.source || 'None'} → ${source}`);
+    existingTx.source = source;
+  }
+  if (destination !== undefined && destination !== existingTx.destination) {
+    changes.push(`Destination: ${existingTx.destination || 'None'} → ${destination}`);
+    existingTx.destination = destination;
+  }
+  if (remarks !== undefined && remarks !== existingTx.remarks) {
+    changes.push(`Remarks: "${existingTx.remarks || ''}" → "${remarks}"`);
+    existingTx.remarks = remarks;
+  }
+  if (udf1 !== undefined) existingTx.udf1 = udf1;
+  if (udf2 !== undefined) existingTx.udf2 = udf2;
+  if (udf3 !== undefined) existingTx.udf3 = udf3;
+  if (udf4 !== undefined) existingTx.udf4 = udf4;
+  if (udf5 !== undefined) existingTx.udf5 = udf5;
+  if (udf6 !== undefined) existingTx.udf6 = udf6;
+  if (udf7 !== undefined) existingTx.udf7 = udf7;
+
+  // NOTE: Weights (firstWeight, secondWeight, netWeight) and captured timestamps
+  // (firstWeightTime, secondWeightTime) and ticket identity (transactionNo) are strictly LOCKED
+  // per Legal Metrology regulations and cannot be altered.
+
+  txs[idx] = existingTx;
+  DB.saveTransactions(txs);
+
+  const changeSummary = changes.length > 0 ? changes.join('; ') : 'Docket metadata refreshed';
+  DB.logAction(operatorName, userRole, 'Edit Transaction', 'Weighment', 
+    `Modified transaction docket #${existingTx.transactionNo} [Status: ${existingTx.status}]. Changes: ${changeSummary}. [Weights & Timestamps locked per Legal Metrology compliance].`
+  );
+
+  res.json(existingTx);
+});
+
 // GET Pending Vehicles
 app.get('/api/transactions/pending', (req: Request, res: Response) => {
   const txs = DB.getTransactions();
