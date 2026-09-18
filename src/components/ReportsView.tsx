@@ -2,14 +2,16 @@ import React, { useState, useEffect } from 'react';
 import { 
   Compass, Search, Filter, Printer, Download, RefreshCw, FileText, 
   Trash2, ShieldAlert, ArrowRightLeft, User, Check, ShieldCheck, BadgeInfo, Eye, Tag,
-  Pencil, Lock, Scale, AlertTriangle
+  Pencil, Lock, Scale, AlertTriangle, GitBranch, Zap
 } from 'lucide-react';
 import { api } from '../utils/api';
 import { 
   WeighmentTransaction, AuditLog, SystemSettings,
-  Vehicle, Customer, Material, Transporter, Driver, Source, Destination
+  Vehicle, Customer, Material, Transporter, Driver, Source, Destination,
+  DEFAULT_WEIGHING_PROCESSES, WeighingProcessConfig
 } from '../types';
 import { printReportLedger } from '../utils/printHelper';
+import SearchableSelect from './SearchableSelect';
 
 interface ReportsViewProps {
   onPrintTicket: (tx: WeighmentTransaction) => void;
@@ -193,12 +195,104 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
     }
   });
 
+  // RFID lookup feedback inside Edit Modal
+  const [editLookupError, setEditLookupError] = useState('');
+  const [editLookupMsg, setEditLookupMsg] = useState('');
+
+  // Extract unique previous entries combining Master Data and historical logs (matching Weighing Terminal)
+  const historicalSources = Array.from(new Set([
+    ...sourcesList.map(s => s.sourceName),
+    'Quarry Pit #4', 'Mine Shaft North', 'Silo Yard A', 'Central Depot', 'Dock Berth 2',
+    ...transactions.map(tx => tx.source).filter(Boolean)
+  ])) as string[];
+
+  const historicalDestinations = Array.from(new Set([
+    ...destinationsList.map(d => d.destinationName),
+    'Pune Plant Bay 2', 'Blast Furnace #1', 'Harbor Terminal 3', 'Warehouse East', 'Export Railhead',
+    ...transactions.map(tx => tx.destination).filter(Boolean)
+  ])) as string[];
+
+  const historicalUdfs: Record<string, string[]> = {};
+  for (let i = 1; i <= 7; i++) {
+    const key = `udf${i}`;
+    historicalUdfs[key] = Array.from(new Set(transactions.map(tx => (tx as any)[key]).filter(Boolean))) as string[];
+  }
+
+  // Weighing processes configured or defaults
+  const availableProcesses: WeighingProcessConfig[] = (systemSettings?.weighingProcesses && systemSettings.weighingProcesses.length > 0)
+    ? systemSettings.weighingProcesses.filter(p => p.enabled)
+    : DEFAULT_WEIGHING_PROCESSES;
+
+  const activeProcessConfig = availableProcesses.find(p => p.name === editForm.weighingProcess) 
+    || DEFAULT_WEIGHING_PROCESSES.find(p => p.name === editForm.weighingProcess);
+
+  // Instant RFID Lookup inside Edit Docket
+  const handleEditRFIDLookup = async (tag: string) => {
+    if (!tag.trim()) return;
+    setEditLookupError('');
+    setEditLookupMsg('');
+    try {
+      const details = await api.lookupRFID(tag.trim());
+      setEditForm(prev => ({
+        ...prev,
+        vehicleNumber: details.vehicleNumber ? details.vehicleNumber.toUpperCase() : prev.vehicleNumber,
+        rfidTag: details.rfidTag || tag.trim().toUpperCase(),
+        customerName: details.customerName || prev.customerName,
+        materialName: details.materialName || prev.materialName,
+        transporterName: details.transporterName || prev.transporterName,
+        driverName: details.driverName || prev.driverName,
+        source: details.defaultSource || prev.source,
+        destination: details.defaultDestination || prev.destination
+      }));
+      setEditLookupMsg(`RFID Scanned: Loaded vehicle ${details.vehicleNumber}`);
+      setTimeout(() => setEditLookupMsg(''), 4000);
+    } catch (err: any) {
+      setEditLookupError(err.message || 'RFID tag not registered in Master database');
+      setTimeout(() => setEditLookupError(''), 4000);
+    }
+  };
+
+  // Vehicle change handler inside Edit Docket (auto-fills master defaults if registered)
+  const handleEditVehicleChange = (num: string) => {
+    const vehUpper = num.toUpperCase();
+    setEditLookupError('');
+    setEditLookupMsg('');
+    setEditForm(prev => {
+      const updated = { ...prev, vehicleNumber: vehUpper };
+      const vehicle = vehiclesList.find(v => v.vehicleNumber.toUpperCase() === vehUpper);
+      if (vehicle) {
+        if (vehicle.rfidTag) updated.rfidTag = vehicle.rfidTag;
+        if (vehicle.defaultCustomerId) {
+          const c = customersList.find(cust => cust.id === vehicle.defaultCustomerId || cust.customerName === vehicle.defaultCustomerId);
+          if (c) updated.customerName = c.customerName;
+        }
+        if (vehicle.defaultMaterialId) {
+          const m = materialsList.find(mat => mat.id === vehicle.defaultMaterialId || mat.materialName === vehicle.defaultMaterialId);
+          if (m) updated.materialName = m.materialName;
+        }
+        if (vehicle.defaultTransporterId) {
+          const t = transportersList.find(trans => trans.id === vehicle.defaultTransporterId || trans.transporterName === vehicle.defaultTransporterId);
+          if (t) updated.transporterName = t.transporterName;
+        }
+        if (vehicle.defaultDriverId) {
+          const d = driversList.find(drv => drv.id === vehicle.defaultDriverId || drv.driverName === vehicle.defaultDriverId);
+          if (d) updated.driverName = d.driverName;
+        }
+        if (vehicle.defaultSource) updated.source = vehicle.defaultSource;
+        if (vehicle.defaultDestination) updated.destination = vehicle.defaultDestination;
+      }
+      return updated;
+    });
+  };
+
   // Edit Transaction Action Trigger
   const triggerEditDialog = (tx: WeighmentTransaction) => {
     if (!hasEditPrivilege()) {
       alert('Access Denied: Your account role does not have permission to edit transaction details.');
       return;
     }
+    setEditLookupError('');
+    setEditLookupMsg('');
     setEditingTx(tx);
     setEditForm({
       vehicleNumber: tx.vehicleNumber || '',
@@ -236,6 +330,19 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
     if (!editForm.materialName.trim()) {
       alert('Material name is mandatory.');
       return;
+    }
+
+    // Validate mandatory UDF fields
+    if (systemSettings?.udfConfigs) {
+      for (const config of systemSettings.udfConfigs) {
+        if (config.enabled && config.mandatory) {
+          const val = editForm[config.id as keyof typeof editForm];
+          if (!val || !val.trim()) {
+            alert(`Mandatory custom field "${config.label}" is required.`);
+            return;
+          }
+        }
+      }
     }
 
     setSavingEdit(true);
@@ -933,8 +1040,8 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
               </div>
             </div>
 
-            {/* Form Content - Scrollable */}
-            <form onSubmit={handleSaveEdit} className="p-6 overflow-y-auto space-y-6 flex-1 text-xs">
+            {/* Form Content - Scrollable with comfortable dropdown clearance */}
+            <form onSubmit={handleSaveEdit} className="p-6 pb-48 overflow-y-auto space-y-6 flex-1 text-xs">
               
               {/* Section 1: Immutable Certified Scale Weights & Timestamps (Read-Only) */}
               <div className="bg-slate-50 border-2 border-slate-300 rounded-xl p-4">
@@ -986,192 +1093,265 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
               </div>
 
               {/* Section 2: Editable Operational Metadata */}
-              <div className="space-y-4">
-                <h4 className="text-[11px] font-black uppercase tracking-wider font-mono text-slate-900 border-b border-slate-200 pb-1.5 flex items-center justify-between">
-                  <span>Editable Transaction & Party Information</span>
-                  <span className="text-[10px] text-slate-400 font-normal font-sans">* Indicates required field</span>
-                </h4>
+              <div className="space-y-5">
+                <div className="border-b border-slate-200 pb-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                  <h4 className="text-[11px] font-black uppercase tracking-wider font-mono text-slate-900 flex items-center gap-1.5">
+                    <Scale className="w-3.5 h-3.5 text-[#F97316]" />
+                    <span>Editable Transaction & Party Information</span>
+                  </h4>
+                  <span className="text-[10px] text-slate-500 font-medium font-sans">
+                    Search or select from Master Registry, or type custom entries. * Mandatory
+                  </span>
+                </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {/* RFID Tag Scan / Entry & Quick Lookup */}
+                <div className="bg-slate-50 border-2 border-slate-300 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <label className="block text-[10px] font-black text-slate-600 uppercase tracking-wider font-mono">
+                      RFID Tag Scan / Quick Lookup
+                    </label>
+                    <p className="text-[10px] text-slate-500 mt-0.5">
+                      Enter or scan RFID tag to auto-populate registered vehicle and master associations.
+                    </p>
+                  </div>
+                  <div className="flex flex-col items-start sm:items-end gap-1 w-full sm:w-auto">
+                    <div className="flex items-center gap-2 w-full sm:w-auto">
+                      <input
+                        type="text"
+                        placeholder="ENTER / SCAN RFID TAG..."
+                        value={editForm.rfidTag}
+                        onChange={e => setEditForm(prev => ({ ...prev, rfidTag: e.target.value.toUpperCase() }))}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleEditRFIDLookup(editForm.rfidTag);
+                          }
+                        }}
+                        className="p-2 px-3 bg-white border-2 border-slate-950 rounded-lg text-xs font-mono font-black uppercase focus:ring-2 focus:ring-[#F97316] outline-none w-full sm:w-52"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleEditRFIDLookup(editForm.rfidTag)}
+                        className="px-3 py-2 bg-[#F97316] hover:bg-orange-600 text-white text-xs font-black rounded-lg border-2 border-slate-950 shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none transition-colors whitespace-nowrap flex items-center gap-1"
+                      >
+                        <Search className="w-3.5 h-3.5" />
+                        Lookup
+                      </button>
+                    </div>
+                    {editLookupMsg && (
+                      <span className="text-[10px] text-emerald-700 font-bold font-mono">{editLookupMsg}</span>
+                    )}
+                    {editLookupError && (
+                      <span className="text-[10px] text-rose-700 font-bold font-mono">{editLookupError}</span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Master Field 2-Column Terminal Layout */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
                   
-                  {/* Vehicle Number */}
-                  <div>
-                    <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono mb-1">
-                      Vehicle Registration *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      list="edit-vehicles-list"
-                      value={editForm.vehicleNumber}
-                      onChange={e => setEditForm(prev => ({ ...prev, vehicleNumber: e.target.value.toUpperCase() }))}
-                      placeholder="e.g. MH-12-PQ-9876"
-                      className="w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-black font-mono focus:ring-2 focus:ring-[#F97316] outline-none uppercase"
-                    />
-                    <datalist id="edit-vehicles-list">
-                      {vehiclesList.map(v => (
-                        <option key={v.id} value={v.vehicleNumber}>{v.vehicleType} | Tare: {v.tareWeight} kg</option>
-                      ))}
-                    </datalist>
+                  {/* Left Column Fields */}
+                  <div className="space-y-4">
+                    
+                    {/* Vehicle Registration */}
+                    <div>
+                      <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono mb-1">
+                        Vehicle Registration *
+                      </label>
+                      <SearchableSelect
+                        id="edit-vehicle-select"
+                        options={vehiclesList.map(v => ({
+                          value: v.vehicleNumber,
+                          label: v.vehicleNumber,
+                          sublabel: v.rfidTag 
+                            ? `RFID: ${v.rfidTag} • Tare: ${v.tareWeight ? v.tareWeight.toLocaleString() : 0} kg • ${v.vehicleType || 'Vehicle'}` 
+                            : `${v.vehicleType || 'Vehicle'}${v.tareWeight ? ` • Tare: ${v.tareWeight.toLocaleString()} kg` : ''}`
+                        }))}
+                        value={editForm.vehicleNumber}
+                        onChange={handleEditVehicleChange}
+                        placeholder="SEARCH OR TYPE VEHICLE..."
+                        isCreatable={true}
+                      />
+                      <div className="mt-1 text-[9px] text-slate-500 font-bold uppercase">
+                        Select registered vehicle or type plate. Selecting auto-links default master profiles.
+                      </div>
+                    </div>
+
+                    {/* Weighing Process */}
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono flex items-center gap-1.5">
+                          <GitBranch className="w-3.5 h-3.5 text-[#F97316]" />
+                          Weighing Process *
+                        </label>
+                        <span className={`text-[10px] font-mono font-black uppercase px-2 py-0.5 rounded border ${
+                          activeProcessConfig?.weighingType === 'Single' 
+                            ? 'bg-emerald-100 text-emerald-900 border-emerald-400' 
+                            : 'bg-blue-100 text-blue-900 border-blue-400'
+                        }`}>
+                          {activeProcessConfig?.weighingType || 'Standard'} Workflow
+                        </span>
+                      </div>
+
+                      <select
+                        value={editForm.weighingProcess}
+                        onChange={e => setEditForm(prev => ({ ...prev, weighingProcess: e.target.value }))}
+                        className="w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-black uppercase focus:ring-2 focus:ring-[#F97316] outline-none text-slate-900"
+                      >
+                        {availableProcesses.map(proc => (
+                          <option key={proc.id} value={proc.name}>
+                            {proc.name} — [{proc.weighingType} Weighment]
+                          </option>
+                        ))}
+                      </select>
+
+                      {activeProcessConfig && (
+                        <div className="mt-1.5 p-2 bg-slate-50 border border-slate-300 rounded-lg space-y-1 text-left">
+                          <div className="flex items-center justify-between text-[10px] font-mono font-bold">
+                            <span className="text-slate-800 flex items-center gap-1">
+                              <span className="w-2 h-2 rounded-full bg-[#F97316] inline-block" />
+                              Purpose: <strong className="text-slate-950">{activeProcessConfig.name}</strong>
+                            </span>
+                            <span className="text-slate-500 font-normal">
+                              Workflow: <strong className="text-slate-800">{activeProcessConfig.weighingType}</strong>
+                            </span>
+                          </div>
+                          <p className="text-[10px] text-slate-600 font-sans leading-tight">
+                            {activeProcessConfig.description}
+                          </p>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Source / Origin Site */}
+                    <div>
+                      <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono mb-1">
+                        Source / Origin Site
+                      </label>
+                      <SearchableSelect
+                        id="edit-source-select"
+                        options={[
+                          ...sourcesList.map(s => ({
+                            value: s.sourceName,
+                            label: s.sourceName,
+                            sublabel: s.sourceCode + (s.location ? ` • ${s.location}` : '')
+                          })),
+                          ...historicalSources
+                            .filter(hs => !sourcesList.some(s => s.sourceName.toLowerCase() === hs.toLowerCase()))
+                            .map(s => ({ value: s, label: s, sublabel: 'Historical Origin' }))
+                        ]}
+                        value={editForm.source}
+                        onChange={val => setEditForm(prev => ({ ...prev, source: val }))}
+                        placeholder="SELECT OR TYPE CARGO SOURCE..."
+                        isCreatable={true}
+                      />
+                    </div>
+
                   </div>
 
-                  {/* Company (Customer / Supplier) */}
-                  <div>
-                    <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono mb-1">
-                      Company (Customer / Supplier) *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      list="edit-customers-list"
-                      value={editForm.customerName}
-                      onChange={e => setEditForm(prev => ({ ...prev, customerName: e.target.value }))}
-                      placeholder="e.g. UltraTech Cement Ltd"
-                      className="w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
-                    />
-                    <datalist id="edit-customers-list">
-                      {customersList.map(c => (
-                        <option key={c.id} value={c.customerName}>{c.companyType || 'Company'} ({c.customerCode})</option>
-                      ))}
-                    </datalist>
-                  </div>
+                  {/* Right Column Fields */}
+                  <div className="space-y-4">
+                    
+                    {/* Company (Customer / Supplier) */}
+                    <div>
+                      <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono mb-1">
+                        Company (Customer / Supplier) *
+                      </label>
+                      <SearchableSelect
+                        id="edit-customer-select"
+                        options={customersList.map(c => ({
+                          value: c.customerName,
+                          label: c.customerName,
+                          sublabel: `${c.customerCode} • [${(c.companyType || 'Customer').toUpperCase()}]${c.city ? ` • ${c.city}` : ''}${c.gstNumber ? ` • GST: ${c.gstNumber}` : ''}`
+                        }))}
+                        value={editForm.customerName}
+                        onChange={val => setEditForm(prev => ({ ...prev, customerName: val }))}
+                        placeholder="SEARCH COMPANY (CUSTOMER / SUPPLIER)..."
+                        isCreatable={true}
+                      />
+                    </div>
 
-                  {/* Cargo Material */}
-                  <div>
-                    <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono mb-1">
-                      Cargo Material *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      list="edit-materials-list"
-                      value={editForm.materialName}
-                      onChange={e => setEditForm(prev => ({ ...prev, materialName: e.target.value }))}
-                      placeholder="e.g. Coking Coal"
-                      className="w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
-                    />
-                    <datalist id="edit-materials-list">
-                      {materialsList.map(m => (
-                        <option key={m.id} value={m.materialName}>{m.materialCode} ({m.unit})</option>
-                      ))}
-                    </datalist>
-                  </div>
+                    {/* Cargo Material */}
+                    <div>
+                      <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono mb-1">
+                        Cargo Material *
+                      </label>
+                      <SearchableSelect
+                        id="edit-material-select"
+                        options={materialsList.map(m => ({
+                          value: m.materialName,
+                          label: `${m.materialName} (${m.unit})`,
+                          sublabel: `${m.materialCode}${m.materialType ? ` • ${m.materialType}` : ' • Bulk Cargo'}`
+                        }))}
+                        value={editForm.materialName}
+                        onChange={val => setEditForm(prev => ({ ...prev, materialName: val }))}
+                        placeholder="SEARCH MATERIAL CARGO..."
+                        isCreatable={true}
+                      />
+                    </div>
 
-                  {/* Weighing Process */}
-                  <div>
-                    <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono mb-1">
-                      Weighing Process
-                    </label>
-                    <select
-                      value={editForm.weighingProcess}
-                      onChange={e => setEditForm(prev => ({ ...prev, weighingProcess: e.target.value }))}
-                      className="w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
-                    >
-                      <option value="Inbound">Inbound (Gross & Tare)</option>
-                      <option value="Outbound">Outbound (Tare & Gross)</option>
-                      <option value="Single">Single (Direct Tare)</option>
-                      <option value="Standard">Standard (Two-Pass)</option>
-                      <option value="Purchase">Purchase Weighment</option>
-                      <option value="Sale">Sale Weighment</option>
-                      <option value="Cash">Cash Weighment</option>
-                      <option value="Credit">Credit Client</option>
-                      <option value="Public">Public Commercial</option>
-                      <option value="Tare Update">Tare Update</option>
-                    </select>
-                  </div>
+                    {/* Transporter Agency */}
+                    <div>
+                      <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono mb-1">
+                        Transporter Agency
+                      </label>
+                      <SearchableSelect
+                        id="edit-transporter-select"
+                        options={transportersList.map(t => ({
+                          value: t.transporterName,
+                          label: t.transporterName,
+                          sublabel: `${t.transporterCode}${t.contactPerson ? ` • Contact: ${t.contactPerson}` : ''}${t.phone ? ` • Ph: ${t.phone}` : ''}`
+                        }))}
+                        value={editForm.transporterName}
+                        onChange={val => setEditForm(prev => ({ ...prev, transporterName: val }))}
+                        placeholder="SEARCH TRANSPORTER AGENCY..."
+                        isCreatable={true}
+                      />
+                    </div>
 
-                  {/* Transporter Agency */}
-                  <div>
-                    <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono mb-1">
-                      Transporter Agency
-                    </label>
-                    <input
-                      type="text"
-                      list="edit-transporters-list"
-                      value={editForm.transporterName}
-                      onChange={e => setEditForm(prev => ({ ...prev, transporterName: e.target.value }))}
-                      placeholder="e.g. LogiExpress Carriers"
-                      className="w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
-                    />
-                    <datalist id="edit-transporters-list">
-                      {transportersList.map(t => (
-                        <option key={t.id} value={t.transporterName}>{t.transporterCode}</option>
-                      ))}
-                    </datalist>
-                  </div>
+                    {/* Active Driver */}
+                    <div>
+                      <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono mb-1">
+                        Active Driver
+                      </label>
+                      <SearchableSelect
+                        id="edit-driver-select"
+                        options={driversList.map(d => ({
+                          value: d.driverName,
+                          label: d.driverName,
+                          sublabel: `${d.transporterName ? `${d.transporterName} • ` : ''}${d.licenseNumber ? `Lic: ${d.licenseNumber}` : ''}${d.mobileNumber ? ` • Ph: ${d.mobileNumber}` : ''}`
+                        }))}
+                        value={editForm.driverName}
+                        onChange={val => setEditForm(prev => ({ ...prev, driverName: val }))}
+                        placeholder="SEARCH DRIVER REGISTRY..."
+                        isCreatable={true}
+                      />
+                    </div>
 
-                  {/* Driver Name */}
-                  <div>
-                    <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono mb-1">
-                      Driver Name
-                    </label>
-                    <input
-                      type="text"
-                      list="edit-drivers-list"
-                      value={editForm.driverName}
-                      onChange={e => setEditForm(prev => ({ ...prev, driverName: e.target.value }))}
-                      placeholder="e.g. Harpreet Singh"
-                      className="w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
-                    />
-                    <datalist id="edit-drivers-list">
-                      {driversList.map(d => (
-                        <option key={d.id} value={d.driverName}>{d.mobileNumber ? `Ph: ${d.mobileNumber}` : ''}</option>
-                      ))}
-                    </datalist>
-                  </div>
+                    {/* Destination / Target Site */}
+                    <div>
+                      <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono mb-1">
+                        Destination / Target Site
+                      </label>
+                      <SearchableSelect
+                        id="edit-destination-select"
+                        options={[
+                          ...destinationsList.map(d => ({
+                            value: d.destinationName,
+                            label: d.destinationName,
+                            sublabel: d.destinationCode + (d.location ? ` • ${d.location}` : '')
+                          })),
+                          ...historicalDestinations
+                            .filter(hd => !destinationsList.some(d => d.destinationName.toLowerCase() === hd.toLowerCase()))
+                            .map(d => ({ value: d, label: d, sublabel: 'Historical Destination' }))
+                        ]}
+                        value={editForm.destination}
+                        onChange={val => setEditForm(prev => ({ ...prev, destination: val }))}
+                        placeholder="SELECT OR TYPE CARGO DESTINATION..."
+                        isCreatable={true}
+                      />
+                    </div>
 
-                  {/* Source / Origin */}
-                  <div>
-                    <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono mb-1">
-                      Source / Origin Site
-                    </label>
-                    <input
-                      type="text"
-                      list="edit-sources-list"
-                      value={editForm.source}
-                      onChange={e => setEditForm(prev => ({ ...prev, source: e.target.value }))}
-                      placeholder="e.g. Plant Yard 1"
-                      className="w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
-                    />
-                    <datalist id="edit-sources-list">
-                      {sourcesList.map(s => (
-                        <option key={s.id} value={s.sourceName}>{s.location}</option>
-                      ))}
-                    </datalist>
-                  </div>
-
-                  {/* Destination */}
-                  <div>
-                    <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono mb-1">
-                      Destination / Target Site
-                    </label>
-                    <input
-                      type="text"
-                      list="edit-destinations-list"
-                      value={editForm.destination}
-                      onChange={e => setEditForm(prev => ({ ...prev, destination: e.target.value }))}
-                      placeholder="e.g. Jamshedpur Works"
-                      className="w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
-                    />
-                    <datalist id="edit-destinations-list">
-                      {destinationsList.map(d => (
-                        <option key={d.id} value={d.destinationName}>{d.location}</option>
-                      ))}
-                    </datalist>
-                  </div>
-
-                  {/* RFID Tag */}
-                  <div>
-                    <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono mb-1">
-                      RFID Tag (Optional)
-                    </label>
-                    <input
-                      type="text"
-                      value={editForm.rfidTag}
-                      onChange={e => setEditForm(prev => ({ ...prev, rfidTag: e.target.value }))}
-                      placeholder="e.g. RFID001"
-                      className="w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-mono font-bold focus:ring-2 focus:ring-[#F97316] outline-none uppercase"
-                    />
                   </div>
 
                 </div>
@@ -1190,38 +1370,41 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
                   />
                 </div>
 
-                {/* Enabled UDFs if any */}
+                {/* Enabled Custom User-Defined Fields (UDFs) with SearchableSelect */}
                 {systemSettings?.udfConfigs?.some(u => u.enabled) && (
                   <div className="border-t border-slate-200 pt-3">
                     <p className="text-[10px] font-black uppercase tracking-wider font-mono text-slate-700 mb-2">
-                      Custom User-Defined Fields
+                      Custom User-Defined Fields (UDF)
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                       {systemSettings.udfConfigs.filter(u => u.enabled).map(udf => {
                         const key = udf.id as keyof typeof editForm;
+                        const combinedOptions = Array.from(new Set([
+                          ...(udf.options || []),
+                          ...(historicalUdfs[udf.id] || [])
+                        ])).map(opt => ({ value: opt, label: opt }));
+
                         return (
                           <div key={udf.id}>
                             <label className="block text-[10px] font-black text-slate-600 uppercase font-mono mb-1">
                               {udf.label} {udf.mandatory ? '*' : ''}
                             </label>
                             {udf.type === 'dropdown' ? (
-                              <select
+                              <SearchableSelect
+                                id={`edit-${udf.id}-select`}
+                                options={combinedOptions}
                                 value={editForm[key] || ''}
-                                onChange={e => setEditForm(prev => ({ ...prev, [key]: e.target.value }))}
-                                className="w-full p-2 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
-                              >
-                                <option value="">Select {udf.label}</option>
-                                {udf.options.map(opt => (
-                                  <option key={opt} value={opt}>{opt}</option>
-                                ))}
-                              </select>
+                                onChange={val => setEditForm(prev => ({ ...prev, [key]: val }))}
+                                placeholder={`SELECT ${udf.label.toUpperCase()}...`}
+                                isCreatable={true}
+                              />
                             ) : (
                               <input
                                 type={udf.dataType === 'number' ? 'number' : 'text'}
                                 value={editForm[key] || ''}
                                 onChange={e => setEditForm(prev => ({ ...prev, [key]: e.target.value }))}
                                 placeholder={`Enter ${udf.label}...`}
-                                className="w-full p-2 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+                                className="w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
                               />
                             )}
                           </div>
