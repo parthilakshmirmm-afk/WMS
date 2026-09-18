@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { 
   Database, Plus, Edit2, Trash2, Search, Filter, RefreshCw, X, Check, ShieldAlert,
   Truck, Building2, Package, TruckIcon, UserSquare2, Eye, Tag,
-  Scale, Radio, MapPin, Navigation, Download, AlertTriangle, CheckCircle2, Sliders
+  Scale, Radio, MapPin, Navigation, Download, AlertTriangle, CheckCircle2, Sliders,
+  ArrowUpRight, ArrowDownLeft
 } from 'lucide-react';
 import { api } from '../utils/api';
 import { Vehicle, Customer, Material, Transporter, Driver, Source, Destination, WeighingControllerSettings } from '../types';
@@ -41,8 +42,9 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
     defaultSource: '', defaultDestination: '', status: 'Active'
   });
   const [customerForm, setCustomerForm] = useState<Partial<Customer>>({
-    customerCode: '', customerName: '', address: '', contactPerson: '', phone: '', email: '', status: 'Active'
+    customerCode: '', customerName: '', address: '', contactPerson: '', phone: '', email: '', companyType: 'Customer', status: 'Active'
   });
+  const [companyTypeFilter, setCompanyTypeFilter] = useState<'All' | 'Customer' | 'Supplier'>('All');
   const [materialForm, setMaterialForm] = useState<Partial<Material>>({
     materialCode: '', materialName: '', unit: 'MT', description: '', status: 'Active'
   });
@@ -270,7 +272,7 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
       defaultDestination: '',
       status: 'Active' 
     });
-    setCustomerForm({ customerCode: '', customerName: '', address: '', contactPerson: '', phone: '', email: '', status: 'Active' });
+    setCustomerForm({ customerCode: '', customerName: '', address: '', contactPerson: '', phone: '', email: '', companyType: 'Customer', status: 'Active' });
     setMaterialForm({ materialCode: '', materialName: '', unit: 'MT', description: '', status: 'Active' });
     setTransporterForm({ transporterCode: '', transporterName: '', phone: '', email: '', status: 'Active' });
     setDriverForm({ driverName: '', mobileNumber: '', licenseNumber: '', transporterName: '', status: 'Active' });
@@ -296,7 +298,10 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
         defaultDestination: record.defaultDestination || ''
       });
     } else if (activeTab === 'customers') {
-      setCustomerForm(record);
+      setCustomerForm({
+        ...record,
+        companyType: record.companyType || 'Customer'
+      });
     } else if (activeTab === 'materials') {
       setMaterialForm(record);
     } else if (activeTab === 'transporters') {
@@ -325,11 +330,15 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
           await api.updateVehicle(editId!, vehicleForm);
         }
       } else if (activeTab === 'customers') {
-        if (!customerForm.customerCode || !customerForm.customerName) throw new Error('Code and Name are required');
+        if (!customerForm.customerCode || !customerForm.customerName) throw new Error('Company Code and Company Name are required');
+        const companyPayload = {
+          ...customerForm,
+          companyType: customerForm.companyType || 'Customer'
+        };
         if (modalType === 'add') {
-          await api.addCustomer(customerForm);
+          await api.addCustomer(companyPayload);
         } else {
-          await api.updateCustomer(editId!, customerForm);
+          await api.updateCustomer(editId!, companyPayload);
         }
       } else if (activeTab === 'materials') {
         if (!materialForm.materialCode || !materialForm.materialName) throw new Error('Code and Name are required');
@@ -549,20 +558,24 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
               </span>
             </div>
 
-            {/* Customer Designation */}
+            {/* Company Designation */}
             <div>
               <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">
-                Customer / Company (Default)
+                Company (Customer / Supplier) (Default)
               </label>
               <div className="mt-1">
                 <SearchableSelect
                   options={[
                     { value: '', label: '-- NONE (NO DEFAULT) --' },
-                    ...customers.map(c => ({ value: c.id, label: c.customerName, sublabel: c.customerCode }))
+                    ...customers.map(c => ({ 
+                      value: c.id, 
+                      label: `${c.customerName}`, 
+                      sublabel: `${c.customerCode} • [${c.companyType || 'Customer'}]` 
+                    }))
                   ]}
                   value={vehicleForm.defaultCustomerId || ''}
                   onChange={val => setVehicleForm({...vehicleForm, defaultCustomerId: val})}
-                  placeholder="SEARCH CUSTOMER..."
+                  placeholder="SEARCH COMPANY..."
                 />
               </div>
             </div>
@@ -691,14 +704,86 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
     if (activeTab === 'customers') {
       return (
         <div className="space-y-4">
+          {/* Classification Selection: Customer vs Supplier */}
+          <div className="bg-amber-50/70 border-2 border-slate-950 rounded-xl p-3.5 space-y-2 shadow-[2px_2px_0px_#000]">
+            <div className="flex items-center justify-between">
+              <label className="block text-[11px] font-black text-slate-900 uppercase tracking-wider font-mono">
+                Company Classification *
+              </label>
+              <span className="text-[10px] font-mono font-bold text-[#F97316] uppercase">
+                Defines relationship
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-600 font-medium">
+              Select whether this company buys material from our facility (Customer) or delivers supplies to us (Supplier).
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <label 
+                className={`flex items-start gap-2.5 p-3 rounded-xl border-2 cursor-pointer transition-all ${
+                  (customerForm.companyType || 'Customer') === 'Customer'
+                    ? 'bg-white border-slate-950 shadow-[3px_3px_0px_#000] ring-1 ring-blue-500'
+                    : 'bg-white/70 border-slate-300 hover:border-slate-600'
+                }`}
+              >
+                <input 
+                  type="radio" 
+                  name="companyTypeRadio"
+                  value="Customer"
+                  checked={(customerForm.companyType || 'Customer') === 'Customer'} 
+                  onChange={() => setCustomerForm({...customerForm, companyType: 'Customer'})} 
+                  className="w-4 h-4 mt-0.5 accent-[#F97316]"
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-black text-slate-950 uppercase font-mono">Customer</span>
+                    <span className="inline-flex items-center gap-0.5 text-[9px] font-black uppercase font-mono px-1.5 py-0.2 bg-blue-100 text-blue-900 rounded border border-blue-300">
+                      <ArrowUpRight className="w-2.5 h-2.5" /> Buyer
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 font-medium mt-1 leading-tight">
+                    Buys products / dispatches from our plant (Outbound sales).
+                  </p>
+                </div>
+              </label>
+
+              <label 
+                className={`flex items-start gap-2.5 p-3 rounded-xl border-2 cursor-pointer transition-all ${
+                  customerForm.companyType === 'Supplier'
+                    ? 'bg-white border-slate-950 shadow-[3px_3px_0px_#000] ring-1 ring-purple-500'
+                    : 'bg-white/70 border-slate-300 hover:border-slate-600'
+                }`}
+              >
+                <input 
+                  type="radio" 
+                  name="companyTypeRadio"
+                  value="Supplier"
+                  checked={customerForm.companyType === 'Supplier'} 
+                  onChange={() => setCustomerForm({...customerForm, companyType: 'Supplier'})} 
+                  className="w-4 h-4 mt-0.5 accent-[#F97316]"
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-black text-slate-950 uppercase font-mono">Supplier</span>
+                    <span className="inline-flex items-center gap-0.5 text-[9px] font-black uppercase font-mono px-1.5 py-0.2 bg-purple-100 text-purple-900 rounded border border-purple-300">
+                      <ArrowDownLeft className="w-2.5 h-2.5" /> Vendor
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 font-medium mt-1 leading-tight">
+                    Supplies raw materials / commodities to us (Inbound deliveries).
+                  </p>
+                </div>
+              </label>
+            </div>
+          </div>
+
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-semibold text-slate-500 uppercase">Customer unique Code *</label>
+              <label className="block text-xs font-semibold text-slate-500 uppercase">Company Code *</label>
               <input 
                 type="text" 
                 required
                 disabled={modalType === 'edit'}
-                placeholder="CUST-000"
+                placeholder={customerForm.companyType === 'Supplier' ? 'SUP-001' : 'CUST-001'}
                 value={customerForm.customerCode}
                 onChange={e => setCustomerForm({...customerForm, customerCode: e.target.value.toUpperCase()})}
                 className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm font-semibold uppercase disabled:bg-slate-150 focus:ring-2 focus:ring-blue-500 outline-none"
@@ -718,10 +803,10 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-500 uppercase">Registered Office Address</label>
+            <label className="block text-xs font-semibold text-slate-500 uppercase">Registered / Billing Office Address</label>
             <textarea 
               rows={2}
-              placeholder="Gate No 4, Sector 12, Jamshedpur"
+              placeholder="Gate No 4, Sector 12, Industrial Area"
               value={customerForm.address}
               onChange={e => setCustomerForm({...customerForm, address: e.target.value})}
               className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
@@ -733,7 +818,7 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
               <label className="block text-xs font-medium text-slate-500">Contact Person</label>
               <input 
                 type="text" 
-                placeholder="Sales Manager"
+                placeholder="Manager / Executive"
                 value={customerForm.contactPerson}
                 onChange={e => setCustomerForm({...customerForm, contactPerson: e.target.value})}
                 className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
@@ -753,7 +838,7 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
               <label className="block text-xs font-medium text-slate-500">Email Address</label>
               <input 
                 type="email" 
-                placeholder="invoice@tata.com"
+                placeholder="billing@company.com"
                 value={customerForm.email}
                 onChange={e => setCustomerForm({...customerForm, email: e.target.value})}
                 className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
@@ -762,7 +847,7 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-500 uppercase">Customer Registry Status</label>
+            <label className="block text-xs font-semibold text-slate-500 uppercase">Company Registry Status</label>
             <div className="flex gap-4 mt-2">
               <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
                 <input 
@@ -1206,10 +1291,15 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
     (v.defaultSource && v.defaultSource.toLowerCase().includes(searchQuery.toLowerCase())) ||
     (v.defaultDestination && v.defaultDestination.toLowerCase().includes(searchQuery.toLowerCase()))
   );
-  const filteredCustomers = customers.filter(c => 
-    c.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    c.customerCode.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const filteredCustomers = customers.filter(c => {
+    const matchesQuery = c.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      c.customerCode.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (c.contactPerson && c.contactPerson.toLowerCase().includes(searchQuery.toLowerCase())) ||
+      (c.address && c.address.toLowerCase().includes(searchQuery.toLowerCase()));
+    
+    if (companyTypeFilter === 'All') return matchesQuery;
+    return matchesQuery && (c.companyType || 'Customer') === companyTypeFilter;
+  });
   const filteredMaterials = materials.filter(m => 
     m.materialName.toLowerCase().includes(searchQuery.toLowerCase()) ||
     m.materialCode.toLowerCase().includes(searchQuery.toLowerCase())
@@ -1255,7 +1345,7 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
             onClick={() => { setActiveTab('customers'); setSearchQuery(''); }}
             className={`px-3.5 py-1.5 text-xs font-black rounded-lg transition-all flex items-center gap-1.5 ${activeTab === 'customers' ? 'bg-[#F97316] text-white border-2 border-slate-950 shadow-[2px_2px_0px_#000] translate-y-[-1px]' : 'text-slate-700 hover:text-slate-950 hover:bg-slate-350'}`}
           >
-            <Building2 className="w-3.5 h-3.5" /> Customers
+            <Building2 className="w-3.5 h-3.5" /> Companies
           </button>
           <button 
             onClick={() => { setActiveTab('materials'); setSearchQuery(''); }}
@@ -1291,22 +1381,65 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
       </div>
  
       {/* Operation Filters */}
-      <div className="bento-card p-4 bg-white flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div className="bento-card p-4 bg-white flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
         
-        {/* Search */}
-        <div className="relative w-full sm:w-80">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
-          <input 
-            type="text" 
-            placeholder={`Search ${activeTab}...`}
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            className="w-full pl-10 pr-4 py-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold outline-none focus:ring-2 focus:ring-[#F97316]"
-          />
+        {/* Search & classification filters */}
+        <div className="flex flex-wrap items-center gap-3 flex-1">
+          <div className="relative w-full sm:w-80">
+            <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
+            <input 
+              type="text" 
+              placeholder={activeTab === 'customers' ? 'Search companies (code, name, address)...' : `Search ${activeTab}...`}
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              className="w-full pl-10 pr-4 py-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold outline-none focus:ring-2 focus:ring-[#F97316]"
+            />
+          </div>
+
+          {/* Quick classification toggle buttons for Companies tab */}
+          {activeTab === 'customers' && (
+            <div className="inline-flex bg-slate-100 border-2 border-slate-950 p-0.5 rounded-lg text-xs font-mono font-black">
+              <button
+                type="button"
+                onClick={() => setCompanyTypeFilter('All')}
+                className={`px-3 py-1.5 rounded-md transition-all ${
+                  companyTypeFilter === 'All'
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                All ({customers.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setCompanyTypeFilter('Customer')}
+                className={`px-3 py-1.5 rounded-md transition-all flex items-center gap-1 ${
+                  companyTypeFilter === 'Customer'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-blue-700'
+                }`}
+              >
+                <ArrowUpRight className="w-3 h-3" />
+                Customers ({customers.filter(c => (c.companyType || 'Customer') === 'Customer').length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setCompanyTypeFilter('Supplier')}
+                className={`px-3 py-1.5 rounded-md transition-all flex items-center gap-1 ${
+                  companyTypeFilter === 'Supplier'
+                    ? 'bg-purple-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-purple-700'
+                }`}
+              >
+                <ArrowDownLeft className="w-3 h-3" />
+                Suppliers ({customers.filter(c => c.companyType === 'Supplier').length})
+              </button>
+            </div>
+          )}
         </div>
  
         {/* Action button */}
-        <div className="flex items-center gap-3 w-full sm:w-auto shrink-0 justify-end">
+        <div className="flex items-center gap-3 shrink-0 justify-end">
           {activeTab === 'vehicles' && (
             <div className="hidden md:flex items-center gap-2 px-3 py-1.5 bg-slate-50 border-2 border-slate-950 rounded-lg text-[11px] font-mono font-bold shadow-[2px_2px_0px_#000]">
               <Scale className="w-3.5 h-3.5 text-slate-700" />
@@ -1336,9 +1469,9 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
           {hasWritePrivilege() && (
             <button
               onClick={openAddModal}
-              className="bento-btn-primary py-2.5 px-4 text-xs flex items-center gap-1.5"
+              className="bento-btn-primary py-2.5 px-4 text-xs flex items-center gap-1.5 font-mono uppercase"
             >
-              <Plus className="w-4 h-4" /> Add New Registry
+              <Plus className="w-4 h-4" /> {activeTab === 'customers' ? 'Register New Company' : 'Add New Registry'}
             </button>
           )}
         </div>
@@ -1374,7 +1507,7 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
                     <th className="py-3 px-5">RFID tag</th>
                     <th className="py-3 px-5">Chassis Type</th>
                     <th className="py-3 px-5">Tare weight</th>
-                    <th className="py-3 px-5">Customer Default</th>
+                    <th className="py-3 px-5">Company Default</th>
                     <th className="py-3 px-5">Material Default</th>
                     <th className="py-3 px-5">Default Route</th>
                     <th className="py-3 px-5">Status</th>
@@ -1397,8 +1530,19 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
                         </td>
                         <td className="py-3.5 px-5 text-slate-700">{v.vehicleType}</td>
                         <td className="py-3.5 px-5 font-mono font-black text-slate-950">{v.tareWeight.toLocaleString()} kg</td>
-                        <td className="py-3.5 px-5 text-slate-600 max-w-[150px] truncate">
-                          {customers.find(c => c.id === v.defaultCustomerId)?.customerName || <span className="text-slate-300 italic">None</span>}
+                        <td className="py-3.5 px-5 text-slate-600 max-w-[170px]">
+                          {customers.find(c => c.id === v.defaultCustomerId) ? (
+                            <span className="flex items-center gap-1.5 truncate">
+                              <span className="truncate">{customers.find(c => c.id === v.defaultCustomerId)?.customerName}</span>
+                              <span className={`text-[9px] font-black uppercase font-mono px-1 py-0.2 rounded border shrink-0 ${
+                                customers.find(c => c.id === v.defaultCustomerId)?.companyType === 'Supplier'
+                                  ? 'bg-purple-100 text-purple-900 border-purple-300'
+                                  : 'bg-blue-100 text-blue-900 border-blue-300'
+                              }`}>
+                                {customers.find(c => c.id === v.defaultCustomerId)?.companyType === 'Supplier' ? 'SUP' : 'CUST'}
+                              </span>
+                            </span>
+                          ) : <span className="text-slate-300 italic">None</span>}
                         </td>
                         <td className="py-3.5 px-5 text-slate-600 max-w-[150px] truncate">
                           {materials.find(m => m.id === v.defaultMaterialId)?.materialName || <span className="text-slate-300 italic">None</span>}
@@ -1433,14 +1577,15 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
               </table>
             )}
  
-            {/* Tab 2: Customers */}
+            {/* Tab 2: Companies (Customer or Supplier) */}
             {activeTab === 'customers' && (
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="bg-slate-50 border-b-2 border-slate-950 font-black text-slate-900 uppercase font-mono text-[10px] tracking-wider">
                   <tr>
                     <th className="py-3 px-5">Code</th>
-                    <th className="py-3 px-5">Customer Name</th>
-                    <th className="py-3 px-5">Billing Address</th>
+                    <th className="py-3 px-5">Company Name</th>
+                    <th className="py-3 px-5">Classification</th>
+                    <th className="py-3 px-5">Billing / Registered Address</th>
                     <th className="py-3 px-5">Contact Person</th>
                     <th className="py-3 px-5">Phone No</th>
                     <th className="py-3 px-5">Status</th>
@@ -1449,12 +1594,25 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
                 </thead>
                 <tbody className="divide-y-2 divide-slate-100 font-bold text-slate-900">
                   {filteredCustomers.length === 0 ? (
-                    <tr><td colSpan={7} className="py-8 text-center text-slate-400 italic font-bold">No customer records found</td></tr>
+                    <tr><td colSpan={8} className="py-8 text-center text-slate-400 italic font-bold">No company records found</td></tr>
                   ) : (
                     filteredCustomers.map((c) => (
                       <tr key={c.id} className="hover:bg-slate-50">
                         <td className="py-3.5 px-5 font-black font-mono text-slate-950">{c.customerCode}</td>
                         <td className="py-3.5 px-5 font-black text-slate-950">{c.customerName}</td>
+                        <td className="py-3.5 px-5">
+                          {c.companyType === 'Supplier' ? (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-black font-mono uppercase px-2 py-0.5 rounded-md bg-purple-100 text-purple-900 border border-purple-300">
+                              <ArrowDownLeft className="w-3 h-3 text-purple-700 shrink-0" />
+                              Supplier
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[10px] font-black font-mono uppercase px-2 py-0.5 rounded-md bg-blue-100 text-blue-900 border border-blue-300">
+                              <ArrowUpRight className="w-3 h-3 text-blue-700 shrink-0" />
+                              Customer
+                            </span>
+                          )}
+                        </td>
                         <td className="py-3.5 px-5 text-slate-600 truncate max-w-[200px]" title={c.address}>{c.address || 'N/A'}</td>
                         <td className="py-3.5 px-5 text-slate-700">{c.contactPerson || 'N/A'}</td>
                         <td className="py-3.5 px-5 font-mono text-slate-600">{c.phone || 'N/A'}</td>
@@ -1464,8 +1622,8 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
                           </span>
                         </td>
                         <td className="py-3.5 px-5 text-right space-x-1.5">
-                          <button onClick={() => openEditModal(c)} className="p-1.5 text-slate-700 hover:text-blue-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors"><Edit2 className="w-3.5 h-3.5" /></button>
-                          <button onClick={() => handleDelete(c.id)} className="p-1.5 text-slate-700 hover:text-red-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors"><Trash2 className="w-3.5 h-3.5" /></button>
+                          <button onClick={() => openEditModal(c)} className="p-1.5 text-slate-700 hover:text-blue-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors" title="Edit Company"><Edit2 className="w-3.5 h-3.5" /></button>
+                          <button onClick={() => handleDelete(c.id)} className="p-1.5 text-slate-700 hover:text-red-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors" title="Delete Company"><Trash2 className="w-3.5 h-3.5" /></button>
                         </td>
                       </tr>
                     ))

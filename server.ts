@@ -5,7 +5,7 @@ import net from 'net';
 import { createServer as createViteServer } from 'vite';
 import dotenv from 'dotenv';
 import { DB, hashPassword } from './server/db';
-import { WeighmentTransaction, Vehicle, User, CameraConfig, CCTVSettings } from './src/types';
+import { WeighmentTransaction, Vehicle, User, CameraConfig, CCTVSettings, SystemSettings } from './src/types';
 import { captureCameraSnapshot, buildFullCameraUrl } from './server/cctv';
 
 // Load environment variables from .env file
@@ -192,67 +192,75 @@ app.delete('/api/vehicles/:id', (req: Request, res: Response) => {
 });
 
 // ==========================================
-// 3. CUSTOMER MASTER CRUD
+// 3. COMPANY / CUSTOMER MASTER CRUD
 // ==========================================
-app.get('/api/customers', (req: Request, res: Response) => {
+app.get(['/api/customers', '/api/companies'], (req: Request, res: Response) => {
   res.json(DB.getCustomers());
 });
 
-app.post('/api/customers', (req: Request, res: Response) => {
+app.post(['/api/customers', '/api/companies'], (req: Request, res: Response) => {
   const customers = DB.getCustomers();
-  const newCustomer = { id: `c_${Date.now()}`, ...req.body };
+  const newCustomer = { 
+    id: `c_${Date.now()}`, 
+    companyType: req.body.companyType === 'Supplier' ? 'Supplier' : 'Customer',
+    ...req.body 
+  };
 
   if (!newCustomer.customerCode || !newCustomer.customerName) {
-    res.status(400).json({ error: 'Customer Code and Name are required' });
+    res.status(400).json({ error: 'Company Code and Name are required' });
     return;
   }
 
   if (customers.some(c => c.customerCode.toLowerCase() === newCustomer.customerCode.toLowerCase())) {
-    res.status(400).json({ error: 'Customer Code already exists' });
+    res.status(400).json({ error: 'Company Code already exists' });
     return;
   }
 
   customers.push(newCustomer);
   DB.saveCustomers(customers);
-  logSystemAction(req, 'Create Customer', 'Master Data', `Added customer ${newCustomer.customerName}`);
+  logSystemAction(req, 'Create Company', 'Master Data', `Added ${newCustomer.companyType || 'company'} ${newCustomer.customerName}`);
   res.json(newCustomer);
 });
 
-app.put('/api/customers/:id', (req: Request, res: Response) => {
+app.put(['/api/customers/:id', '/api/companies/:id'], (req: Request, res: Response) => {
   const { id } = req.params;
   const customers = DB.getCustomers();
   const idx = customers.findIndex(c => c.id === id);
 
   if (idx === -1) {
-    res.status(404).json({ error: 'Customer not found' });
+    res.status(404).json({ error: 'Company not found' });
     return;
   }
 
-  const updatedCustomer = { ...customers[idx], ...req.body };
+  const updatedCustomer = { 
+    ...customers[idx], 
+    ...req.body,
+    companyType: req.body.companyType ? req.body.companyType : (customers[idx].companyType || 'Customer')
+  };
   if (customers.some(c => c.id !== id && c.customerCode.toLowerCase() === updatedCustomer.customerCode.toLowerCase())) {
-    res.status(400).json({ error: 'Customer Code already in use' });
+    res.status(400).json({ error: 'Company Code already in use' });
     return;
   }
 
   customers[idx] = updatedCustomer;
   DB.saveCustomers(customers);
-  logSystemAction(req, 'Update Customer', 'Master Data', `Updated customer ${updatedCustomer.customerName}`);
+  logSystemAction(req, 'Update Company', 'Master Data', `Updated company ${updatedCustomer.customerName}`);
   res.json(updatedCustomer);
 });
 
-app.delete('/api/customers/:id', (req: Request, res: Response) => {
+app.delete(['/api/customers/:id', '/api/companies/:id'], (req: Request, res: Response) => {
   const { id } = req.params;
   let customers = DB.getCustomers();
   const customer = customers.find(c => c.id === id);
 
   if (!customer) {
-    res.status(404).json({ error: 'Customer not found' });
+    res.status(404).json({ error: 'Company not found' });
     return;
   }
 
   customers = customers.filter(c => c.id !== id);
   DB.saveCustomers(customers);
-  logSystemAction(req, 'Delete Customer', 'Master Data', `Deleted customer ${customer.customerName}`);
+  logSystemAction(req, 'Delete Company', 'Master Data', `Deleted company ${customer.customerName}`);
   res.json({ success: true });
 });
 
@@ -1278,12 +1286,12 @@ app.post('/api/upload-logo', express.json({ limit: '50mb' }), (req: Request, res
     if (typeof imageBase64 === 'string' && (imageBase64.startsWith('/') || imageBase64.startsWith('http'))) {
       if (req.body.updateSettings) {
         const current = DB.getSystemSettings();
-        const updated = {
+        const updated: SystemSettings = {
           ...current,
           logoUrl: imageBase64,
           showLogo: true,
           printFormat: {
-            ...(current.printFormat || {}),
+            ...current.printFormat,
             logoUrl: imageBase64,
             showLogo: true
           }
@@ -1333,12 +1341,12 @@ app.post('/api/upload-logo', express.json({ limit: '50mb' }), (req: Request, res
     // Auto-update system settings if requested
     if (req.body.updateSettings) {
       const current = DB.getSystemSettings();
-      const updated = {
+      const updated: SystemSettings = {
         ...current,
         logoUrl: publicUrl,
         showLogo: true,
         printFormat: {
-          ...(current.printFormat || {}),
+          ...current.printFormat,
           logoUrl: publicUrl,
           showLogo: true
         }

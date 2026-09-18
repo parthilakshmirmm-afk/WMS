@@ -47,11 +47,16 @@ export const api = {
   updateVehicle: (id: string, body: any) => request<any>(`/api/vehicles/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   deleteVehicle: (id: string) => request<any>(`/api/vehicles/${id}`, { method: 'DELETE' }),
 
-  // Customers Master
+  // Customers / Companies Master
   getCustomers: () => request<any[]>('/api/customers'),
   addCustomer: (body: any) => request<any>('/api/customers', { method: 'POST', body: JSON.stringify(body) }),
   updateCustomer: (id: string, body: any) => request<any>(`/api/customers/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   deleteCustomer: (id: string) => request<any>(`/api/customers/${id}`, { method: 'DELETE' }),
+
+  getCompanies: () => request<any[]>('/api/companies'),
+  addCompany: (body: any) => request<any>('/api/companies', { method: 'POST', body: JSON.stringify(body) }),
+  updateCompany: (id: string, body: any) => request<any>(`/api/companies/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  deleteCompany: (id: string) => request<any>(`/api/companies/${id}`, { method: 'DELETE' }),
 
   // Materials Master
   getMaterials: () => request<any[]>('/api/materials'),

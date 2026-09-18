@@ -943,15 +943,19 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
 
             {/* Right Col Form */}
             <div className="space-y-4">
-              {/* Customer designation */}
+              {/* Company designation */}
               <div>
-                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Customer / Company *</label>
+                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Company (Customer / Supplier) *</label>
                 <div className="mt-1">
                   <SearchableSelect
-                    options={customers.map(c => ({ value: c.id, label: c.customerName, sublabel: c.customerCode }))}
+                    options={customers.map(c => ({ 
+                      value: c.id, 
+                      label: c.customerName, 
+                      sublabel: `${c.customerCode} • [${(c.companyType || 'Customer').toUpperCase()}]` 
+                    }))}
                     value={selectedCustomerId}
                     onChange={setSelectedCustomerId}
-                    placeholder="SEARCH CUSTOMER..."
+                    placeholder="SEARCH COMPANY (CUSTOMER / SUPPLIER)..."
                   />
                 </div>
               </div>

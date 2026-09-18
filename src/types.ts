@@ -36,16 +36,21 @@ export interface Vehicle {
   status: 'Active' | 'Inactive';
 }
 
+export type CompanyType = 'Customer' | 'Supplier';
+
 export interface Customer {
   id: string;
   customerCode: string;
   customerName: string;
+  companyType?: CompanyType;
   address: string;
   contactPerson: string;
   phone: string;
   email: string;
   status: 'Active' | 'Inactive';
 }
+
+export type Company = Customer;
 
 export interface Material {
   id: string;

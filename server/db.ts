@@ -90,9 +90,9 @@ const DEFAULT_STATE: DBState = {
     { id: 'v4', vehicleNumber: 'DL-01-AB-1234', rfidTag: 'RFID004', vehicleType: '18-Wheeler Trailer', tareWeight: 14500, defaultSource: 'Central Depot', defaultDestination: 'Warehouse East', status: 'Active' }
   ],
   customers: [
-    { id: 'c1', customerCode: 'CUST-001', customerName: 'UltraTech Cement Ltd', address: 'Plot 45, Industrial Zone, Pune', contactPerson: 'Ramesh Kumar', phone: '9876543210', email: 'ramesh@ultratech.com', status: 'Active' },
-    { id: 'c2', customerCode: 'CUST-002', customerName: 'Tata Steel Works', address: 'Gate No. 3, Sector 12, Jamshedpur', contactPerson: 'Sanjay Dutt', phone: '8765432109', email: 'sanjay.d@tatasteel.com', status: 'Active' },
-    { id: 'c3', customerCode: 'CUST-003', customerName: 'JSW Steel Energy', address: 'Vasco, South Goa', contactPerson: 'Amitabh Sen', phone: '7654321098', email: 'amitabh@jsw.in', status: 'Active' }
+    { id: 'c1', customerCode: 'CUST-001', customerName: 'UltraTech Cement Ltd', companyType: 'Customer', address: 'Plot 45, Industrial Zone, Pune', contactPerson: 'Ramesh Kumar', phone: '9876543210', email: 'ramesh@ultratech.com', status: 'Active' },
+    { id: 'c2', customerCode: 'CUST-002', customerName: 'Tata Steel Works', companyType: 'Customer', address: 'Gate No. 3, Sector 12, Jamshedpur', contactPerson: 'Sanjay Dutt', phone: '8765432109', email: 'sanjay.d@tatasteel.com', status: 'Active' },
+    { id: 'c3', customerCode: 'CUST-003', customerName: 'JSW Steel Energy', companyType: 'Supplier', address: 'Vasco, South Goa', contactPerson: 'Amitabh Sen', phone: '7654321098', email: 'amitabh@jsw.in', status: 'Active' }
   ],
   materials: [
     { id: 'm1', materialCode: 'MAT-COAL', materialName: 'Coking Coal', unit: 'MT', description: 'Premium grade metallurgical coal', status: 'Active' },
@@ -298,6 +298,9 @@ function loadInitialState(): DBState {
       return {
         ...DEFAULT_STATE,
         ...parsed,
+        customers: (parsed.customers && parsed.customers.length > 0)
+          ? parsed.customers.map((c: any) => ({ ...c, companyType: c.companyType || 'Customer' }))
+          : DEFAULT_STATE.customers,
         sources: (parsed.sources && parsed.sources.length > 0) ? parsed.sources : DEFAULT_STATE.sources,
         destinations: (parsed.destinations && parsed.destinations.length > 0) ? parsed.destinations : DEFAULT_STATE.destinations,
         system_settings: {
@@ -496,6 +499,7 @@ export class DB {
         id VARCHAR(50) PRIMARY KEY,
         customerCode VARCHAR(50) UNIQUE NOT NULL,
         customerName VARCHAR(255) NOT NULL,
+        companyType VARCHAR(50) DEFAULT 'Customer',
         address TEXT,
         contactPerson VARCHAR(100),
         phone VARCHAR(50),
@@ -861,6 +865,17 @@ export class DB {
 
     try {
       if (isMySQL) {
+        await this.run(`ALTER TABLE customers ADD COLUMN companyType VARCHAR(50) DEFAULT 'Customer'`);
+      } else {
+        await this.run(`ALTER TABLE customers ADD COLUMN companyType TEXT DEFAULT 'Customer'`);
+      }
+      console.log(`[Migration] Column "companyType" added to customers.`);
+    } catch (err) {
+      // Already exists
+    }
+
+    try {
+      if (isMySQL) {
         await this.run(`CREATE TABLE IF NOT EXISTS sources (id VARCHAR(50) PRIMARY KEY, sourceCode VARCHAR(50) UNIQUE NOT NULL, sourceName VARCHAR(255) NOT NULL, location VARCHAR(255), contactPerson VARCHAR(100), phone VARCHAR(50), status VARCHAR(20))`);
         await this.run(`CREATE TABLE IF NOT EXISTS destinations (id VARCHAR(50) PRIMARY KEY, destinationCode VARCHAR(50) UNIQUE NOT NULL, destinationName VARCHAR(255) NOT NULL, location VARCHAR(255), contactPerson VARCHAR(100), phone VARCHAR(50), status VARCHAR(20))`);
       } else {
@@ -949,7 +964,10 @@ export class DB {
         cachedState.vehicles = rows;
         break;
       case 'customers':
-        cachedState.customers = rows;
+        cachedState.customers = rows.map((r: any) => ({
+          ...r,
+          companyType: r.companyType || 'Customer'
+        }));
         break;
       case 'materials':
         cachedState.materials = rows;
@@ -1021,8 +1039,8 @@ export class DB {
       }
     } else if (table === 'customers') {
       for (const item of DEFAULT_STATE.customers) {
-        await this.run(`INSERT INTO customers (id, customerCode, customerName, address, contactPerson, phone, email, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, 
-          [item.id, item.customerCode, item.customerName, item.address, item.contactPerson, item.phone, item.email, item.status]);
+        await this.run(`INSERT INTO customers (id, customerCode, customerName, companyType, address, contactPerson, phone, email, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.customerCode, item.customerName, item.companyType || 'Customer', item.address, item.contactPerson, item.phone, item.email, item.status]);
       }
     } else if (table === 'materials') {
       for (const item of DEFAULT_STATE.materials) {
@@ -1196,12 +1214,15 @@ export class DB {
   }
 
   public static saveCustomers(customers: Customer[]) {
-    cachedState.customers = customers;
+    cachedState.customers = customers.map(c => ({
+      ...c,
+      companyType: c.companyType || 'Customer'
+    }));
     persistJsonDebounced();
     this.run('DELETE FROM customers').then(() => {
-      for (const item of customers) {
-        this.run(`INSERT INTO customers (id, customerCode, customerName, address, contactPerson, phone, email, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, 
-          [item.id, item.customerCode, item.customerName, item.address, item.contactPerson, item.phone, item.email, item.status]);
+      for (const item of cachedState.customers) {
+        this.run(`INSERT INTO customers (id, customerCode, customerName, companyType, address, contactPerson, phone, email, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.customerCode, item.customerName, item.companyType || 'Customer', item.address, item.contactPerson, item.phone, item.email, item.status]);
       }
     }).catch(() => {});
   }

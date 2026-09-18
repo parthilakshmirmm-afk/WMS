@@ -30,6 +30,9 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
   const [materialQuery, setMaterialQuery] = useState('');
   const [transporterQuery, setTransporterQuery] = useState('');
   const [driverQuery, setDriverQuery] = useState('');
+  const [sourceQuery, setSourceQuery] = useState('');
+  const [destinationQuery, setDestinationQuery] = useState('');
+  const [weighingProcessQuery, setWeighingProcessQuery] = useState('');
 
   // Dialog controllers for cancellation
   const [cancellingTx, setCancellingTx] = useState<WeighmentTransaction | null>(null);
@@ -87,7 +90,19 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
     if (transporterQuery && !tx.transporterName.toLowerCase().includes(transporterQuery.toLowerCase())) return false;
     if (driverQuery && !tx.driverName.toLowerCase().includes(driverQuery.toLowerCase())) return false;
 
-    // 3. Report specific type logic
+    // 3. Source & Destination filter
+    if (sourceQuery && !(tx.source || '').toLowerCase().includes(sourceQuery.toLowerCase())) return false;
+    if (destinationQuery && !(tx.destination || '').toLowerCase().includes(destinationQuery.toLowerCase())) return false;
+
+    // 4. Weighing Process filter
+    if (weighingProcessQuery && weighingProcessQuery !== 'All') {
+      const actualProcess = (tx.weighingProcess || tx.processType || '').toLowerCase();
+      if (actualProcess !== weighingProcessQuery.toLowerCase()) {
+        return false;
+      }
+    }
+
+    // 5. Report specific type logic
     switch (reportType) {
       case 'cancelled':
         return tx.isCancelled === true;
@@ -96,9 +111,9 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
       case 'completed':
         return tx.status === 'Completed' && !tx.isCancelled;
       case 'single':
-        return tx.processType === 'Single' && !tx.isCancelled;
+        return (tx.processType === 'Single' || tx.weighingProcess === 'Single') && !tx.isCancelled;
       case 'standard':
-        return tx.processType === 'Standard' && !tx.isCancelled;
+        return (tx.processType === 'Standard' || tx.weighingProcess !== 'Single') && !tx.isCancelled;
       default:
         // 'detailed' or 'daily' or specific registry groupings are filtered via text queries or date defaults
         return true;
@@ -140,7 +155,8 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
 
     if (format === 'Excel') {
       const headers = [
-        'Transaction No', 'Vehicle Number', 'RFID Tag', 'Customer Name', 'Material Name', 
+        'Transaction No', 'Vehicle Number', 'RFID Tag', 'Company', 'Material Name', 
+        'Weighing Process', 'Source', 'Destination',
         'Transporter Name', 'Driver Name', 'Process Type', 'First Weight (kg)', 'Second Weight (kg)', 
         'Net Weight (kg)', 'First Weight Time', 'Second Weight Time', 'Status', 'Operator', 'Remarks'
       ];
@@ -151,6 +167,9 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
         tx.rfidTag || 'N/A',
         tx.customerName,
         tx.materialName,
+        tx.weighingProcess || tx.processType,
+        tx.source || '-',
+        tx.destination || '-',
         tx.transporterName,
         tx.driverName,
         tx.processType,
@@ -185,8 +204,10 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
         <tr>
           <td class="font-mono" style="font-weight: 700;">${tx.transactionNo}</td>
           <td class="font-mono" style="font-weight: 700;">${tx.vehicleNumber}</td>
+          <td><span style="font-size: 10px; font-weight: 800; text-transform: uppercase;">${tx.weighingProcess || tx.processType}</span></td>
           <td>${tx.customerName}</td>
           <td>${tx.materialName}</td>
+          <td style="font-size: 10px; color: #475569;">${tx.source || '-'} &rarr; ${tx.destination || '-'}</td>
           <td class="font-mono text-right" style="font-weight: 700;">${tx.firstWeight.toLocaleString()}</td>
           <td class="font-mono text-right" style="font-weight: 700;">${tx.secondWeight ? tx.secondWeight.toLocaleString() : '-'}</td>
           <td class="font-mono text-right" style="font-weight: 900; color: #ea580c;">${tx.netWeight.toLocaleString()}</td>
@@ -207,6 +228,9 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
               <p style="margin: 0 0 4px 0; font-size: 12px; font-weight: 700; color: #475569; text-transform: uppercase;">${weighbridge} &bull; TRANSACTION LEDGER</p>
               <p style="margin: 0; font-size: 11px; color: #64748b;">
                 Report Category: <strong>${reportType.toUpperCase()}</strong> | Date Range: <strong>${startDate || 'All Time'} to ${endDate || 'All Time'}</strong>
+                ${weighingProcessQuery && weighingProcessQuery !== 'All' ? ` | Process: <strong>${weighingProcessQuery}</strong>` : ''}
+                ${sourceQuery ? ` | Source: <strong>${sourceQuery}</strong>` : ''}
+                ${destinationQuery ? ` | Destination: <strong>${destinationQuery}</strong>` : ''}
               </p>
             </div>
             <div style="text-align: right; font-size: 10px; color: #64748b;">
@@ -220,8 +244,10 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
               <tr>
                 <th>Docket ID</th>
                 <th>Vehicle No</th>
-                <th>Customer Name</th>
+                <th>Process</th>
+                <th>Company</th>
                 <th>Material Name</th>
+                <th>Route (Source &rarr; Dest)</th>
                 <th style="text-align: right;">First (kg)</th>
                 <th style="text-align: right;">Second (kg)</th>
                 <th style="text-align: right;">Net Payload (kg)</th>
@@ -246,9 +272,25 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
     }
   };
 
+  // Extracted unique routes for datalists
+  const sourceOptions = Array.from(new Set(transactions.map(t => t.source).filter(Boolean))) as string[];
+  const destinationOptions = Array.from(new Set(transactions.map(t => t.destination).filter(Boolean))) as string[];
+
   return (
     <div id="reports-view-main" className="space-y-6 font-sans">
       
+      {/* HTML5 Datalists for Source and Destination search suggestions */}
+      <datalist id="source-filter-options">
+        {sourceOptions.map((s, idx) => (
+          <option key={idx} value={s} />
+        ))}
+      </datalist>
+      <datalist id="dest-filter-options">
+        {destinationOptions.map((d, idx) => (
+          <option key={idx} value={d} />
+        ))}
+      </datalist>
+
       {/* Title & Report Selector */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b-2 border-slate-950 pb-4">
         <div>
@@ -267,6 +309,11 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
               setVehicleQuery('');
               setCustomerQuery('');
               setMaterialQuery('');
+              setTransporterQuery('');
+              setDriverQuery('');
+              setSourceQuery('');
+              setDestinationQuery('');
+              setWeighingProcessQuery('');
             }}
             className="p-2.5 bg-white border-2 border-slate-950 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-[#F97316] outline-none shadow-[2px_2px_0px_#000]"
           >
@@ -298,6 +345,9 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
                 setMaterialQuery('');
                 setTransporterQuery('');
                 setDriverQuery('');
+                setSourceQuery('');
+                setDestinationQuery('');
+                setWeighingProcessQuery('');
               }}
               className="text-xs text-[#F97316] hover:text-orange-700 font-black uppercase tracking-wider font-mono transition-colors"
             >
@@ -305,6 +355,7 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
             </button>
           </div>
 
+          {/* Row 1: Dates, Vehicle, Company */}
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
             {/* From Date */}
             <div>
@@ -340,12 +391,12 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
               />
             </div>
 
-            {/* Customer Search */}
+            {/* Company Search */}
             <div>
-              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Customer Company</label>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Company (Customer / Supplier)</label>
               <input 
                 type="text" 
-                placeholder="Search company..."
+                placeholder="Search company name..."
                 value={customerQuery}
                 onChange={e => setCustomerQuery(e.target.value)}
                 className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
@@ -353,7 +404,8 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1">
+          {/* Row 2: Cargo Material, Transporter, Driver, Weighing Process */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 pt-1">
             {/* Cargo Material */}
             <div>
               <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Cargo Material</label>
@@ -386,6 +438,63 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
                 placeholder="Search driver..."
                 value={driverQuery}
                 onChange={e => setDriverQuery(e.target.value)}
+                className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+              />
+            </div>
+
+            {/* Weighing Process Filter */}
+            <div>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Weighing Process</label>
+              <select 
+                value={weighingProcessQuery}
+                onChange={e => setWeighingProcessQuery(e.target.value)}
+                className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+              >
+                <option value="">All Processes</option>
+                <option value="Inbound">Inbound (Gross & Tare)</option>
+                <option value="Outbound">Outbound (Tare & Gross)</option>
+                <option value="Single">Single (Direct Tare)</option>
+                <option value="Standard">Standard (Two-Pass)</option>
+                <option value="Purchase">Purchase Weighment</option>
+                <option value="Sale">Sale Weighment</option>
+                <option value="Cash">Cash Weighment</option>
+                <option value="Credit">Credit Client</option>
+                <option value="Public">Public Commercial</option>
+                <option value="Tare Update">Tare Calibration Update</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Row 3: Source and Destination Filters */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+            {/* Source / Origin */}
+            <div>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono flex items-center justify-between">
+                <span>Source / Origin Location</span>
+                <span className="text-[9px] text-slate-400 font-normal">Type or pick from list</span>
+              </label>
+              <input 
+                type="text" 
+                list="source-filter-options"
+                placeholder="Filter by source site or origin..."
+                value={sourceQuery}
+                onChange={e => setSourceQuery(e.target.value)}
+                className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+              />
+            </div>
+
+            {/* Destination / Delivery site */}
+            <div>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono flex items-center justify-between">
+                <span>Destination / Dispatch Target</span>
+                <span className="text-[9px] text-slate-400 font-normal">Type or pick from list</span>
+              </label>
+              <input 
+                type="text" 
+                list="dest-filter-options"
+                placeholder="Filter by destination or delivery point..."
+                value={destinationQuery}
+                onChange={e => setDestinationQuery(e.target.value)}
                 className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
               />
             </div>
@@ -496,8 +605,9 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
                     <th className="py-3 px-5">Date/Time (In)</th>
                     <th className="py-3 px-5">Vehicle</th>
                     <th className="py-3 px-5">Process</th>
-                    <th className="py-3 px-5">Customer Company</th>
+                    <th className="py-3 px-5">Company</th>
                     <th className="py-3 px-5">Material Cargo</th>
+                    <th className="py-3 px-5">Route (Source &rarr; Dest)</th>
                     <th className="py-3 px-5 text-right">Gross (kg)</th>
                     <th className="py-3 px-5 text-right">Tare/2nd (kg)</th>
                     <th className="py-3 px-5 text-right">Net Load (kg)</th>
@@ -507,7 +617,7 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
                 </thead>
                 <tbody className="divide-y-2 divide-slate-100 font-bold text-slate-900">
                   {filteredTransactions.length === 0 ? (
-                    <tr><td colSpan={11} className="py-8 text-center text-slate-400 italic font-bold">No matching weighment dockets found</td></tr>
+                    <tr><td colSpan={12} className="py-8 text-center text-slate-400 italic font-bold">No matching weighment dockets found</td></tr>
                   ) : (
                     filteredTransactions.map((tx) => (
                       <tr key={tx.id} className={`hover:bg-slate-50 ${tx.isCancelled ? 'bg-slate-100/60 opacity-60 line-through text-slate-400' : ''}`}>
@@ -518,14 +628,30 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
                         <td className="py-3.5 px-5 font-black font-mono text-slate-950">{tx.vehicleNumber}</td>
                         <td className="py-3.5 px-5">
                           <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase border-2 border-slate-950 shadow-[1px_1px_0px_#000] ${
-                            tx.processType === 'Single' ? 'bg-sky-100 text-sky-950' : 'bg-indigo-100 text-indigo-950'
+                            (tx.weighingProcess === 'Single' || tx.processType === 'Single') ? 'bg-sky-100 text-sky-950' : 'bg-indigo-100 text-indigo-950'
                           }`}>
-                            {tx.processType.toUpperCase()}
+                            {tx.weighingProcess || tx.processType}
                           </span>
                         </td>
                         <td className="py-3.5 px-5 text-slate-800 font-bold truncate max-w-[150px]" title={tx.customerName}>{tx.customerName}</td>
                         <td className="py-3.5 px-5 text-slate-600 truncate max-w-[120px]" title={tx.materialName}>{tx.materialName}</td>
                         
+                        {/* Route: Source -> Destination */}
+                        <td className="py-3.5 px-5 text-[11px]">
+                          {tx.source || tx.destination ? (
+                            <div className="flex flex-col text-[11px] leading-tight max-w-[160px]">
+                              <span className="font-semibold text-slate-800 truncate" title={tx.source}>
+                                <span className="text-[9px] font-black text-slate-400 font-mono">FROM:</span> {tx.source || '-'}
+                              </span>
+                              <span className="text-slate-600 truncate mt-0.5" title={tx.destination}>
+                                <span className="text-[9px] font-black text-slate-400 font-mono">TO:</span> {tx.destination || '-'}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-slate-300 italic font-normal">N/A</span>
+                          )}
+                        </td>
+
                         {/* Weights columns */}
                         <td className="py-3.5 px-5 font-mono text-right text-slate-950 font-bold">{tx.firstWeight.toLocaleString()}</td>
                         <td className="py-3.5 px-5 font-mono text-right text-slate-500">
