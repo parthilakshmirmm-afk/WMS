@@ -159,7 +159,8 @@
       "contactPerson": "Ramesh Kumar",
       "phone": "9876543210",
       "email": "ramesh@ultratech.com",
-      "status": "Active"
+      "status": "Active",
+      "companyType": "Customer"
     },
     {
       "id": "c2",
@@ -169,7 +170,8 @@
       "contactPerson": "Sanjay Dutt",
       "phone": "8765432109",
       "email": "sanjay.d@tatasteel.com",
-      "status": "Active"
+      "status": "Active",
+      "companyType": "Customer"
     },
     {
       "id": "c3",
@@ -179,7 +181,8 @@
       "contactPerson": "Amitabh Sen",
       "phone": "7654321098",
       "email": "amitabh@jsw.in",
-      "status": "Active"
+      "status": "Active",
+      "companyType": "Customer"
     }
   ],
   "materials": [
@@ -337,7 +340,7 @@
       "secondWeightTime": "2026-07-06T10:30:00.000Z",
       "status": "Completed",
       "operatorName": "operator",
-      "remarks": "Delivered in full",
+      "remarks": "Updated via POST fallback",
       "entryImagePath": "/assets/mocks/cctv_entry_1.jpg",
       "exitImagePath": "/assets/mocks/cctv_exit_1.jpg"
     },
@@ -401,9 +404,156 @@
   },
   "system_settings": {
     "companyName": "Test",
+    "weighbridgeName": "Weighbridge Gate No. 1",
+    "ticketTitle": "Weighment Certificate",
+    "ticketFooter": "This is a computer-generated weighment certificate securely verified via cryptographic token tags. Please drive safely.",
+    "showRfid": true,
+    "showDriver": true,
+    "showTransporter": true,
+    "showCctv": true,
+    "accentColor": "orange",
+    "logoUrl": "/logo1.svg",
+    "showLogo": true,
+    "logoPosition": "left",
+    "logoHeight": 62,
+    "showLogoOnThermal": true,
+    "udfConfigs": [
+      {
+        "id": "udf1",
+        "enabled": false,
+        "label": "Delivery Note No.",
+        "type": "textbox",
+        "dataType": "text",
+        "mandatory": false,
+        "options": []
+      },
+      {
+        "id": "udf2",
+        "enabled": false,
+        "label": "Sales Requisition No.",
+        "type": "textbox",
+        "dataType": "text",
+        "mandatory": false,
+        "options": []
+      },
+      {
+        "id": "udf3",
+        "enabled": false,
+        "label": "Vehicle Type",
+        "type": "dropdown",
+        "dataType": "text",
+        "mandatory": false,
+        "options": [
+          "Truck 6 Axles",
+          "Truck 8 Axles",
+          "Truck 10 Axles"
+        ]
+      },
+      {
+        "id": "udf4",
+        "enabled": false,
+        "label": "Contract No.",
+        "type": "dropdown",
+        "dataType": "text",
+        "mandatory": false,
+        "options": []
+      },
+      {
+        "id": "udf5",
+        "enabled": false,
+        "label": "UDF Field 5",
+        "type": "textbox",
+        "dataType": "text",
+        "mandatory": false,
+        "options": []
+      },
+      {
+        "id": "udf6",
+        "enabled": false,
+        "label": "UDF Field 6",
+        "type": "textbox",
+        "dataType": "text",
+        "mandatory": false,
+        "options": []
+      },
+      {
+        "id": "udf7",
+        "enabled": false,
+        "label": "UDF Field 7",
+        "type": "textbox",
+        "dataType": "text",
+        "mandatory": false,
+        "options": []
+      }
+    ],
     "printFormat": {
       "logoUrl": "/logo1.svg"
-    }
+    },
+    "weighingProcesses": [
+      {
+        "id": "Single",
+        "name": "Single",
+        "enabled": true,
+        "weighingType": "Single",
+        "description": "Single weighment against Vehicle Master tare weight. Immediate completion."
+      },
+      {
+        "id": "Inbound",
+        "name": "Inbound",
+        "enabled": true,
+        "weighingType": "Standard",
+        "description": "Inbound goods and raw materials. Two weighments required (Gross & Tare)."
+      },
+      {
+        "id": "Outbound",
+        "name": "Outbound",
+        "enabled": true,
+        "weighingType": "Standard",
+        "description": "Outbound shipments and dispatch. Two weighments required (Tare & Gross)."
+      },
+      {
+        "id": "Purchase",
+        "name": "Purchase",
+        "enabled": true,
+        "weighingType": "Standard",
+        "description": "Procurement weighing. First weighment to pending queue, second on return."
+      },
+      {
+        "id": "Sale",
+        "name": "Sale",
+        "enabled": true,
+        "weighingType": "Standard",
+        "description": "Customer sales weighing. First weighment to pending queue, second on return."
+      },
+      {
+        "id": "Cash",
+        "name": "Cash",
+        "enabled": true,
+        "weighingType": "Single",
+        "description": "Immediate cash sale/receipt weighing. Single weighment."
+      },
+      {
+        "id": "Credit",
+        "name": "Credit",
+        "enabled": true,
+        "weighingType": "Standard",
+        "description": "Credit client weighment. First & second weighment with net calculation."
+      },
+      {
+        "id": "Public",
+        "name": "Public",
+        "enabled": true,
+        "weighingType": "Single",
+        "description": "Public weighbridge service for third-party commercial vehicles."
+      },
+      {
+        "id": "Tare Update",
+        "name": "Tare Update",
+        "enabled": true,
+        "weighingType": "Single",
+        "description": "Tare weight calibration. Updates Vehicle Master directly without transaction docket."
+      }
+    ]
   },
   "cctv_settings": {
     "enabled": true,
@@ -440,6 +590,74 @@
     }
   },
   "audit_logs": [
+    {
+      "id": "err_1789969540112_scale",
+      "timestamp": "2026-09-21T06:23:46.059Z",
+      "username": "system",
+      "role": "System Daemon",
+      "action": "Scale Indicator Stream Timeout",
+      "module": "Hardware",
+      "details": "Serial stream polling on COM1 timed out after 3000ms. Received 0 bytes from weight controller.",
+      "level": "error",
+      "errorCode": "ERR_SCALE_COMMUNICATION_TIMEOUT",
+      "errorReason": "Weighing indicator serial cable disconnected or continuous streaming mode disabled on indicator unit.",
+      "endpoint": "TCP/RS232 Stream Listener (Port 4001)",
+      "status": "failed",
+      "resolution": "Inspect RS232 DB9 connector seating, verify 9600-8-N-1 baud rate, and ensure indicator is set to continuous ASCII output.",
+      "stack": "Error: ERR_SCALE_COMMUNICATION_TIMEOUT: No STX/ETX continuous weight frame received on COM1\n    at ScaleTelemetryReader.processFrame (server/controller.ts:142:15)\n    at Socket.emit (node:events:517:28)\n    at TCP.onStreamRead (node:net:350:27)"
+    },
+    {
+      "id": "err_1789969540113_notfound",
+      "timestamp": "2026-09-21T06:53:46.060Z",
+      "username": "operator",
+      "role": "Operator",
+      "action": "Edit Weighment Docket",
+      "module": "Weighment",
+      "details": "Attempted to modify docket with non-existent identifier \"WB-2026-INVALID\". Payload: { vehicleNumber: \"MH-12-PQ-9999\" }",
+      "level": "error",
+      "errorCode": "ERR_HTTP_404_TRANSACTION_NOT_FOUND",
+      "errorReason": "Transaction record \"WB-2026-INVALID\" could not be located in database ledger.",
+      "endpoint": "PUT /api/transactions/WB-2026-INVALID",
+      "status": "failed",
+      "resolution": "Verify ticket number spelling in Transaction ledger; verify record was not previously archived or purged.",
+      "stack": "Error: ERR_HTTP_404_TRANSACTION_NOT_FOUND: Docket lookup failed\n    at handleEditTransaction (server.ts:945:9)\n    at Layer.handle (express/router/layer.js:95:5)"
+    },
+    {
+      "id": "log_1789969533097_mo55q",
+      "timestamp": "2026-09-21T05:45:33.097Z",
+      "username": "operator",
+      "role": "Operator",
+      "action": "Edit Transaction",
+      "module": "Weighment",
+      "details": "Modified transaction docket #WB-20260706-001 [Status: Completed]. Changes: Remarks: \"Updated via ticketNo lookup\" → \"Updated via POST fallback\". [Weights & Timestamps locked per Legal Metrology compliance]."
+    },
+    {
+      "id": "log_1789969530917_3qkam",
+      "timestamp": "2026-09-21T05:45:30.917Z",
+      "username": "operator",
+      "role": "Operator",
+      "action": "Edit Transaction",
+      "module": "Weighment",
+      "details": "Modified transaction docket #WB-20260706-001 [Status: Completed]. Changes: Remarks: \"Updated via PUT test\" → \"Updated via ticketNo lookup\". [Weights & Timestamps locked per Legal Metrology compliance]."
+    },
+    {
+      "id": "log_1789969528758_htp3g",
+      "timestamp": "2026-09-21T05:45:28.758Z",
+      "username": "operator",
+      "role": "Operator",
+      "action": "Edit Transaction",
+      "module": "Weighment",
+      "details": "Modified transaction docket #WB-20260706-001 [Status: Completed]. Changes: Remarks: \"Test\" → \"Updated via PUT test\". [Weights & Timestamps locked per Legal Metrology compliance]."
+    },
+    {
+      "id": "log_1789969418265_8dfjl",
+      "timestamp": "2026-09-21T05:43:38.265Z",
+      "username": "operator",
+      "role": "Operator",
+      "action": "Edit Transaction",
+      "module": "Weighment",
+      "details": "Modified transaction docket #WB-20260706-001 [Status: Completed]. Changes: Remarks: \"Delivered in full\" → \"Test\". [Weights & Timestamps locked per Legal Metrology compliance]."
+    },
     {
       "id": "log_1789638972562_h3l7f",
       "timestamp": "2026-09-17T09:56:12.562Z",

@@ -278,6 +278,14 @@ export interface AuditLog {
   action: string;
   module: string;
   details: string;
+  // Error tracing fields
+  level?: 'info' | 'warning' | 'error' | 'critical';
+  errorCode?: string;
+  errorReason?: string;
+  stack?: string;
+  endpoint?: string;
+  status?: 'success' | 'failed';
+  resolution?: string;
 }
 
 export const ALL_PRIVILEGES: Privilege[] = [

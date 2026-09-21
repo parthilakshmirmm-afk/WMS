@@ -1146,18 +1146,75 @@ export class DB {
     return null;
   }
 
-  // --- Audit Logging Helper ---
-  public static logAction(username: string, role: string, action: string, module: string, details: string): void {
+  // --- Audit & Error Logging Helper ---
+  public static logAction(
+    username: string, 
+    role: string, 
+    action: string, 
+    module: string, 
+    details: string,
+    meta?: Partial<AuditLog>
+  ): AuditLog {
     const id = `log_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
     const timestamp = new Date().toISOString();
     
-    const newLog: AuditLog = { id, timestamp, username, role, action, module, details };
+    const newLog: AuditLog = { 
+      id, 
+      timestamp, 
+      username: username || 'system', 
+      role: role || 'System', 
+      action, 
+      module, 
+      details,
+      level: meta?.level || 'info',
+      errorCode: meta?.errorCode,
+      errorReason: meta?.errorReason,
+      stack: meta?.stack,
+      endpoint: meta?.endpoint,
+      status: meta?.status || (meta?.level === 'error' || meta?.level === 'critical' ? 'failed' : 'success'),
+      resolution: meta?.resolution
+    };
     cachedState.audit_logs.unshift(newLog); // cache
     persistJsonDebounced();
     
     // SQL background persistence
     this.run(`INSERT INTO audit_logs (id, timestamp, username, role, action, module, details) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-      [id, timestamp, username, role, action, module, details]).catch(() => {});
+      [id, timestamp, newLog.username, newLog.role, action, module, details]).catch(() => {});
+
+    return newLog;
+  }
+
+  public static logError(
+    username: string,
+    role: string,
+    action: string,
+    module: string,
+    errorReason: string,
+    details?: string,
+    extra?: {
+      errorCode?: string;
+      stack?: string;
+      endpoint?: string;
+      resolution?: string;
+      level?: 'warning' | 'error' | 'critical';
+    }
+  ): AuditLog {
+    return this.logAction(
+      username || 'system',
+      role || 'System',
+      action,
+      module,
+      details || errorReason,
+      {
+        level: extra?.level || 'error',
+        errorCode: extra?.errorCode || 'ERR_SYSTEM_EXCEPTION',
+        errorReason,
+        stack: extra?.stack,
+        endpoint: extra?.endpoint,
+        status: 'failed',
+        resolution: extra?.resolution
+      }
+    );
   }
 
   // --- Users DB Access ---

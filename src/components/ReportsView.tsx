@@ -842,18 +842,42 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
                   {auditLogs.length === 0 ? (
                     <tr><td colSpan={6} className="py-8 text-center text-slate-400 italic font-bold">No activity logs recorded.</td></tr>
                   ) : (
-                    auditLogs.map((log) => (
-                      <tr key={log.id} className="hover:bg-slate-50">
-                        <td className="py-3 px-5 font-mono text-slate-500">{new Date(log.timestamp).toLocaleString()}</td>
-                        <td className="py-3 px-5 font-black text-slate-950">{log.username}</td>
-                        <td className="py-3 px-5">
-                          <span className="bg-slate-100 border border-slate-950 text-slate-900 px-2 py-0.5 rounded text-[10px] font-mono font-black uppercase">{log.role}</span>
-                        </td>
-                        <td className="py-3 px-5 text-slate-900 font-bold">{log.action}</td>
-                        <td className="py-3 px-5 text-slate-500 uppercase text-[10px] font-black tracking-wide font-mono">{log.module}</td>
-                        <td className="py-3 px-5 text-slate-600 truncate max-w-[300px]" title={log.details}>{log.details}</td>
-                      </tr>
-                    ))
+                    auditLogs.map((log) => {
+                      const isErr = log.level === 'error' || log.level === 'critical' || !!log.errorCode || !!log.errorReason || log.status === 'failed';
+                      return (
+                        <tr key={log.id} className={`hover:bg-slate-50 ${isErr ? 'bg-rose-50/60 border-l-4 border-l-rose-600' : ''}`}>
+                          <td className="py-3 px-5 font-mono text-slate-500">{new Date(log.timestamp).toLocaleString()}</td>
+                          <td className="py-3 px-5 font-black text-slate-950">{log.username}</td>
+                          <td className="py-3 px-5">
+                            <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-black uppercase border ${
+                              isErr 
+                                ? 'bg-rose-600 text-white border-rose-700' 
+                                : 'bg-slate-100 border-slate-950 text-slate-900'
+                            }`}>
+                              {log.role}
+                            </span>
+                          </td>
+                          <td className="py-3 px-5 font-bold">
+                            <div className="flex items-center gap-1.5">
+                              {isErr && <span className="text-[9px] bg-rose-600 text-white font-mono px-1.5 py-0.2 rounded font-black">ERROR</span>}
+                              <span className={isErr ? 'text-rose-950 font-black' : 'text-slate-900'}>{log.action}</span>
+                            </div>
+                            {log.errorCode && <span className="text-[9px] font-mono text-rose-700 block mt-0.5">{log.errorCode}</span>}
+                          </td>
+                          <td className="py-3 px-5 text-slate-500 uppercase text-[10px] font-black tracking-wide font-mono">{log.module}</td>
+                          <td className="py-3 px-5 max-w-[340px]">
+                            {log.errorReason ? (
+                              <div className="text-rose-900 font-bold text-[11px]">
+                                <span>⚠ {log.errorReason}</span>
+                                {log.details && <span className="text-[10px] text-slate-500 block truncate">{log.details}</span>}
+                              </div>
+                            ) : (
+                              <span className="text-slate-600 truncate block" title={log.details}>{log.details}</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
                   )}
                 </tbody>
               </table>

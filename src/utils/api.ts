@@ -30,10 +30,14 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   
   if (!response.ok) {
     let errMsg = `HTTP Error ${response.status}`;
+    let errCode = `ERR_HTTP_${response.status}`;
     try {
       const errData = await response.json();
       if (errData && (errData.error || errData.message || errData.warning)) {
         errMsg = errData.error || errData.message || errData.warning;
+      }
+      if (errData && errData.errorCode) {
+        errCode = errData.errorCode;
       }
     } catch {
       try {
@@ -45,6 +49,35 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
         // ignore
       }
     }
+
+    // Auto-trace failed operations to Audit Trail so admin can inspect the cause
+    if (!url.includes('/api/audit-logs')) {
+      const method = (options.method || 'GET').toUpperCase();
+      const targetModule = url.includes('/transactions') ? 'Weighment' :
+                           url.includes('/cameras') ? 'CCTV' :
+                           url.includes('/users') || url.includes('/roles') ? 'Security' :
+                           url.includes('/settings') || url.includes('/weighing-controller') ? 'Settings' : 'System';
+
+      fetch('/api/audit-logs/error', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({
+          action: `${method} Request Failed`,
+          module: targetModule,
+          errorCode: errCode,
+          errorReason: errMsg,
+          endpoint: `${method} ${url}`,
+          details: `Client HTTP request to "${url}" failed with code ${response.status}. Reason: ${errMsg}`,
+          level: response.status >= 500 ? 'critical' : response.status === 404 ? 'error' : 'warning',
+          resolution: response.status === 404 
+            ? 'Verify target docket ID or resource route exists in database.' 
+            : response.status === 403 || response.status === 401 
+            ? 'Verify operator account permissions and session token validity.'
+            : 'Check server network connectivity and error logs.'
+        })
+      }).catch(() => {});
+    }
+
     throw new Error(errMsg);
   }
 
@@ -165,6 +198,20 @@ export const api = {
   getRoles: () => request<any[]>('/api/roles'),
   updateRolePrivileges: (roleId: string, privileges: string[]) => request<any>(`/api/roles/${roleId}`, { method: 'PUT', body: JSON.stringify({ privileges }) }),
 
-  // Audit logs
-  getAuditLogs: () => request<any[]>('/api/audit-logs')
+  // Audit & Error logs
+  getAuditLogs: () => request<any[]>('/api/audit-logs'),
+  logError: (body: {
+    action: string;
+    module: string;
+    errorReason: string;
+    errorCode?: string;
+    details?: string;
+    stack?: string;
+    endpoint?: string;
+    resolution?: string;
+    level?: 'warning' | 'error' | 'critical';
+  }) => request<{ success: boolean; log: any }>('/api/audit-logs/error', { method: 'POST', body: JSON.stringify(body) }),
+  simulateAuditError: (errorType?: string) => 
+    request<{ success: boolean; log: any }>('/api/audit-logs/simulate-error', { method: 'POST', body: JSON.stringify({ errorType: errorType || 'scale_timeout' }) }),
+  deleteAuditLog: (id: string) => request<{ success: boolean }>(`/api/audit-logs/${encodeURIComponent(id)}`, { method: 'DELETE' })
 };

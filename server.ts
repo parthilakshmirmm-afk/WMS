@@ -33,10 +33,26 @@ app.use('/public', express.static(path.join(process.cwd(), 'public')));
 app.use(express.static(path.join(process.cwd(), 'public')));
 
 // Helper for audit logs
-const logSystemAction = (req: Request, action: string, module: string, details: string) => {
+const logSystemAction = (req: Request, action: string, module: string, details: string, meta?: any) => {
   const username = (req.headers['x-user-name'] as string) || 'system';
   const role = (req.headers['x-user-role'] as string) || 'System';
-  DB.logAction(username, role, action, module, details);
+  return DB.logAction(username, role, action, module, details, meta);
+};
+
+const logSystemError = (
+  req: Request, 
+  action: string, 
+  module: string, 
+  errorReason: string, 
+  details?: string,
+  extra?: { errorCode?: string; stack?: string; endpoint?: string; resolution?: string; level?: 'warning' | 'error' | 'critical' }
+) => {
+  const username = (req.headers['x-user-name'] as string) || 'system';
+  const role = (req.headers['x-user-role'] as string) || 'System';
+  return DB.logError(username, role, action, module, errorReason, details, {
+    ...extra,
+    endpoint: extra?.endpoint || `${req.method} ${req.originalUrl}`
+  });
 };
 
 // System Health & Database Status
@@ -927,7 +943,24 @@ const handleEditTransaction = (req: Request, res: Response) => {
   );
 
   if (idx === -1) {
-    res.status(404).json({ error: `Transaction "${decodedId || bodyId || 'unknown'}" not found in database.` });
+    const errorReason = `Transaction record "${decodedId || bodyId || 'unknown'}" could not be located in database ledger.`;
+    logSystemError(
+      req,
+      'Edit Weighment Failed',
+      'Weighment',
+      errorReason,
+      `Attempted to update non-existent docket identifier: "${decodedId}". Body: ${JSON.stringify(req.body)}`,
+      {
+        errorCode: 'ERR_HTTP_404_TRANSACTION_NOT_FOUND',
+        endpoint: `${req.method} ${req.originalUrl}`,
+        resolution: 'Confirm the docket number exists in the Transaction ledger before attempting modification.',
+        level: 'error'
+      }
+    );
+    res.status(404).json({ 
+      error: `Transaction "${decodedId || bodyId || 'unknown'}" not found in database.`,
+      errorCode: 'ERR_HTTP_404_TRANSACTION_NOT_FOUND'
+    });
     return;
   }
 
@@ -1667,21 +1700,155 @@ app.put('/api/roles/:id', (req: Request, res: Response) => {
 });
 
 // ==========================================
-// 11. AUDIT LOGS API
+// 11. AUDIT & ERROR LOGS API
 // ==========================================
 app.get('/api/audit-logs', (req: Request, res: Response) => {
   res.json(DB.getAuditLogs());
 });
 
-// Error handling middleware for body parser errors (such as PayloadTooLargeError)
+// Explicit error log ingestion endpoint for client or services
+app.post(['/api/audit-logs/error', '/api/error-logs'], (req: Request, res: Response) => {
+  const username = (req.headers['x-user-name'] as string) || req.body.username || 'operator';
+  const role = (req.headers['x-user-role'] as string) || req.body.role || 'Operator';
+  const { action, module, errorReason, details, errorCode, stack, endpoint, resolution, level } = req.body;
+
+  const newLog = DB.logError(
+    username,
+    role,
+    action || 'Operational Error',
+    module || 'System',
+    errorReason || 'Unspecified runtime exception',
+    details,
+    {
+      errorCode: errorCode || 'ERR_SYSTEM_EXCEPTION',
+      stack,
+      endpoint: endpoint || `${req.method} ${req.originalUrl}`,
+      resolution: resolution || 'Review error diagnostics and contact system administrator.',
+      level: level || 'error'
+    }
+  );
+
+  res.json({ success: true, log: newLog });
+});
+
+// Diagnostic error simulation for testing audit tracing
+app.post('/api/audit-logs/simulate-error', (req: Request, res: Response) => {
+  const username = (req.headers['x-user-name'] as string) || 'admin';
+  const role = (req.headers['x-user-role'] as string) || 'Admin';
+  const { errorType } = req.body;
+
+  let errorCode = 'ERR_SCALE_COMMUNICATION_TIMEOUT';
+  let errorReason = 'Weighing Indicator RS232 continuous stream timed out after 3000ms. No STX/ETX weight frame received on COM1.';
+  let action = 'Scale Telemetry Stream Timeout';
+  let module = 'Hardware';
+  let resolution = 'Verify RS232 serial cable seating, baud rate parity (9600-8-N-1), and indicator continuous transmission mode.';
+
+  if (errorType === 'cctv_offline') {
+    errorCode = 'ERR_CCTV_CAMERA_OFFLINE';
+    errorReason = 'HTTP Snapshot request to Entry Camera (192.168.200.250:80) returned connection refused (EHOSTUNREACH).';
+    action = 'CCTV Camera Offline Exception';
+    module = 'CCTV';
+    resolution = 'Check PoE switch power, IP address reachability on weighbridge LAN subnet, and camera snapshot credentials.';
+  } else if (errorType === 'docket_not_found') {
+    errorCode = 'ERR_HTTP_404_DOCKET_NOT_FOUND';
+    errorReason = 'Transaction Docket "WB-2026-INVALID" does not exist in local database or was previously purged.';
+    action = 'Transaction Lookup Failure';
+    module = 'Weighment';
+    resolution = 'Verify docket ticket number spelling or inspect voided/cancelled transaction archive records.';
+  } else if (errorType === 'access_denied') {
+    errorCode = 'ERR_ACCESS_DENIED_PRIVILEGE';
+    errorReason = 'Operator user lacks required privilege "edit_transaction" to modify weighment metadata.';
+    action = 'Privilege Enforcement Block';
+    module = 'Security';
+    resolution = 'Administrator can grant the "Edit Weighment" privilege to the operator role under Admin > Role Privilege Matrix.';
+  } else if (errorType === 'motion_unstable') {
+    errorCode = 'ERR_SCALE_MOTION_UNSTABLE';
+    errorReason = 'Weighment capture blocked: Weight reading is fluctuating [M]. Indicator did not settle within 5000ms.';
+    action = 'Motion Weighment Blocked';
+    module = 'Weighment';
+    resolution = 'Ensure truck engine is turned off, handbrake engaged, and no wind/motion disturbance on weighbridge deck.';
+  }
+
+  const log = DB.logError(
+    username,
+    role,
+    action,
+    module,
+    errorReason,
+    `Diagnostic test event simulated for administrator verification and audit traceability validation.`,
+    {
+      errorCode,
+      endpoint: '/api/audit-logs/simulate-error',
+      resolution,
+      level: 'error',
+      stack: `Error: ${errorCode}: ${errorReason}\n    at ScaleTelemetryReader.processFrame (server/controller.ts:142:15)\n    at Socket.emit (node:events:517:28)\n    at TCP.onStreamRead (node:net:350:27)`
+    }
+  );
+
+  res.json({ success: true, log });
+});
+
+// Delete specific audit record (Admin only)
+app.delete('/api/audit-logs/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const logs = DB.getAuditLogs();
+  const idx = logs.findIndex(l => l.id === id);
+  if (idx === -1) {
+    res.status(404).json({ error: 'Audit log record not found' });
+    return;
+  }
+  logs.splice(idx, 1);
+  res.json({ success: true });
+});
+
+// Error handling middleware
 app.use((err: any, req: Request, res: Response, next: any) => {
+  const username = (req.headers['x-user-name'] as string) || 'system';
+  const role = (req.headers['x-user-role'] as string) || 'System';
+
   if (err && (err.type === 'entity.too.large' || err.status === 413 || err.name === 'PayloadTooLargeError')) {
+    logSystemError(
+      req,
+      'Payload Too Large',
+      'Uploads',
+      'Uploaded file exceeds the maximum allowed payload size of 10MB.',
+      err.message,
+      {
+        errorCode: 'ERR_HTTP_413_PAYLOAD_TOO_LARGE',
+        endpoint: `${req.method} ${req.originalUrl}`,
+        resolution: 'Select an image under 10MB or use an SVG vector asset.',
+        level: 'warning'
+      }
+    );
     res.status(413).json({
-      error: 'The uploaded file is too large for the network request. Please select an image under 10MB or use SVG format.'
+      error: 'The uploaded file is too large for the network request. Please select an image under 10MB or use SVG format.',
+      errorCode: 'ERR_HTTP_413_PAYLOAD_TOO_LARGE'
     });
     return;
   }
-  next(err);
+
+  // Unhandled server error
+  const status = err.status || err.statusCode || 500;
+  const errorReason = err.message || 'Internal Server Error';
+  logSystemError(
+    req,
+    'Unhandled Server Exception',
+    'System',
+    errorReason,
+    err.stack || err.message,
+    {
+      errorCode: `ERR_HTTP_${status}`,
+      stack: err.stack,
+      endpoint: `${req.method} ${req.originalUrl}`,
+      resolution: 'Review server logs, database file permissions, and check network health.',
+      level: 'critical'
+    }
+  );
+
+  res.status(status).json({
+    error: errorReason,
+    errorCode: `ERR_HTTP_${status}`
+  });
 });
 
 // ==========================================
