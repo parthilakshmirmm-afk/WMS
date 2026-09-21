@@ -911,13 +911,23 @@ app.put('/api/transactions/:id/cancel', (req: Request, res: Response) => {
 });
 
 // EDIT TRANSACTION METADATA (Excluding Weights and Timestamps)
-app.put('/api/transactions/:id', (req: Request, res: Response) => {
-  const { id } = req.params;
+const handleEditTransaction = (req: Request, res: Response) => {
+  const rawId = req.params.id;
+  const decodedId = decodeURIComponent(rawId || '').trim();
   const txs = DB.getTransactions();
-  const idx = txs.findIndex(t => t.id === id);
+  
+  // Flexible lookup by id, transactionNo, or body identifiers
+  const bodyId = (req.body.id || req.body.transactionNo || '').trim();
+  const idx = txs.findIndex(t => 
+    t.id === decodedId || 
+    t.transactionNo === decodedId ||
+    t.id.toLowerCase() === decodedId.toLowerCase() ||
+    t.transactionNo.toLowerCase() === decodedId.toLowerCase() ||
+    (bodyId && (t.id === bodyId || t.transactionNo === bodyId || t.id.toLowerCase() === bodyId.toLowerCase() || t.transactionNo.toLowerCase() === bodyId.toLowerCase()))
+  );
 
   if (idx === -1) {
-    res.status(404).json({ error: 'Transaction not found' });
+    res.status(404).json({ error: `Transaction "${decodedId || bodyId || 'unknown'}" not found in database.` });
     return;
   }
 
@@ -1002,7 +1012,11 @@ app.put('/api/transactions/:id', (req: Request, res: Response) => {
   );
 
   res.json(existingTx);
-});
+};
+
+app.put(['/api/transactions/:id', '/api/transactions/:id/edit', '/api/transactions/:id/update'], handleEditTransaction);
+app.post(['/api/transactions/:id', '/api/transactions/:id/edit', '/api/transactions/:id/update'], handleEditTransaction);
+app.patch(['/api/transactions/:id', '/api/transactions/:id/edit', '/api/transactions/:id/update'], handleEditTransaction);
 
 // GET Pending Vehicles
 app.get('/api/transactions/pending', (req: Request, res: Response) => {

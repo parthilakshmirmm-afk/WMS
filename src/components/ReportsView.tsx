@@ -347,12 +347,15 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
 
     setSavingEdit(true);
     try {
-      const updated = await api.updateTransaction(editingTx.id, {
+      const targetId = editingTx.id || editingTx.transactionNo;
+      const updated = await api.updateTransaction(targetId, {
         ...editForm,
+        id: editingTx.id,
+        transactionNo: editingTx.transactionNo,
         vehicleNumber: editForm.vehicleNumber.toUpperCase().trim()
       });
 
-      setTransactions(prev => prev.map(t => t.id === updated.id ? updated : t));
+      setTransactions(prev => prev.map(t => (t.id === updated.id || t.transactionNo === updated.transactionNo) ? updated : t));
       setSuccessMsg(`Transaction #${updated.transactionNo} (${updated.status}) details updated successfully. Certified weights & timestamps remain tamper-proof.`);
       setEditingTx(null);
       fetchLogs();

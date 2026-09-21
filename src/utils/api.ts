@@ -29,8 +29,23 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   const response = await fetch(url, { ...options, headers });
   
   if (!response.ok) {
-    const errData = await response.json().catch(() => ({}));
-    throw new Error(errData.error || errData.warning || `HTTP Error ${response.status}`);
+    let errMsg = `HTTP Error ${response.status}`;
+    try {
+      const errData = await response.json();
+      if (errData && (errData.error || errData.message || errData.warning)) {
+        errMsg = errData.error || errData.message || errData.warning;
+      }
+    } catch {
+      try {
+        const text = await response.text();
+        if (text && text.length < 150 && !text.includes('<!DOCTYPE')) {
+          errMsg = text;
+        }
+      } catch {
+        // ignore
+      }
+    }
+    throw new Error(errMsg);
   }
 
   return response.json() as Promise<T>;
@@ -111,8 +126,19 @@ export const api = {
   // Transactions
   getTransactions: () => request<any[]>('/api/transactions'),
   saveTransaction: (body: any) => request<any>('/api/transactions', { method: 'POST', body: JSON.stringify(body) }),
-  updateTransaction: (id: string, body: any) => request<any>(`/api/transactions/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
-  cancelTransaction: (id: string, reason: string) => request<any>(`/api/transactions/${id}/cancel`, { method: 'PUT', body: JSON.stringify({ reason }) }),
+  updateTransaction: async (id: string, body: any) => {
+    const encodedId = encodeURIComponent(id.trim());
+    try {
+      return await request<any>(`/api/transactions/${encodedId}`, { method: 'PUT', body: JSON.stringify(body) });
+    } catch (err: any) {
+      // If PUT fails, retry with update POST endpoint
+      if (err.message && (err.message.includes('404') || err.message.includes('Cannot PUT'))) {
+        return await request<any>(`/api/transactions/${encodedId}/update`, { method: 'POST', body: JSON.stringify(body) });
+      }
+      throw err;
+    }
+  },
+  cancelTransaction: (id: string, reason: string) => request<any>(`/api/transactions/${encodeURIComponent(id.trim())}/cancel`, { method: 'PUT', body: JSON.stringify({ reason }) }),
   getPendingTransactions: () => request<any[]>('/api/transactions/pending'),
   tareUpdate: (body: { vehicleNumber: string; capturedWeight: number; remarks?: string }) => 
     request<{ success: boolean; vehicle: any; oldTare: number; newTare: number; message: string }>('/api/tare-update', { method: 'POST', body: JSON.stringify(body) }),
