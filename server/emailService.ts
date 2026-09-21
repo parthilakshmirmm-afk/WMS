@@ -1,11 +1,80 @@
-import nodemailer from 'nodemailer';
+import fs from 'fs';
+import path from 'path';
 import { DB } from './db.js';
 import { 
   WeighmentTransaction, 
   EmailSettings, 
   EmailDispatchLog, 
-  DEFAULT_EMAIL_SETTINGS 
+  DEFAULT_EMAIL_SETTINGS,
+  SystemSettings
 } from '../src/types.js';
+import { generateSimulatedSnapshotSvg } from './cctv.js';
+
+// Resilient dynamic loader for nodemailer (avoids server crash if node_modules lacks nodemailer on local machines)
+let cachedNodemailer: any = null;
+async function getNodemailer(): Promise<any> {
+  if (cachedNodemailer) return cachedNodemailer;
+  try {
+    const mod = await import('nodemailer');
+    cachedNodemailer = mod.default || mod;
+    return cachedNodemailer;
+  } catch {
+    return null;
+  }
+}
+
+// Resilient dynamic loader for sharp (for SVG to PNG/JPEG rasterization and image processing)
+let cachedSharp: any = null;
+async function getSharp(): Promise<any> {
+  if (cachedSharp) return cachedSharp;
+  try {
+    const mod = await import('sharp');
+    cachedSharp = mod.default || mod;
+    return cachedSharp;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Parse raw SMTP errors and translate cryptic error codes (such as Google 534 InvalidSecondFactor)
+ * into clear, actionable guidance.
+ */
+export function formatSmtpErrorMessage(rawMsg: string): { 
+  userFriendly: string; 
+  isGoogleAppPasswordRequired: boolean;
+  helpLink?: string;
+} {
+  const isGoogle = /534|5\.7\.9|InvalidSecondFactor|Application-specific password required/i.test(rawMsg);
+  if (isGoogle) {
+    return {
+      userFriendly: 'Gmail / Google Workspace requires a 16-character "App Password" instead of your regular Gmail login password because 2-Step Verification is active on your Google account. Please visit https://myaccount.google.com/apppasswords to create a 16-character App Password for "Weighbridge", then paste it into the SMTP Password field.',
+      isGoogleAppPasswordRequired: true,
+      helpLink: 'https://myaccount.google.com/apppasswords'
+    };
+  }
+
+  const isAuthFailed = /535|5\.7\.8|authentication failed|bad credentials|username and password not accepted/i.test(rawMsg);
+  if (isAuthFailed) {
+    return {
+      userFriendly: 'SMTP Authentication Failed (535): Incorrect username or password. If using Gmail, Yahoo, or Outlook with two-factor authentication, generate and use an App-Specific Password.',
+      isGoogleAppPasswordRequired: false
+    };
+  }
+
+  const isTimeout = /ETIMEDOUT|ESOCKETTIMEDOUT|timeout/i.test(rawMsg);
+  if (isTimeout) {
+    return {
+      userFriendly: 'SMTP Connection Timed Out: The mail host did not respond. Check your SMTP host address, port (typically 587 for STARTTLS or 465 for SSL), and ensure your network allows outbound SMTP traffic.',
+      isGoogleAppPasswordRequired: false
+    };
+  }
+
+  return {
+    userFriendly: rawMsg,
+    isGoogleAppPasswordRequired: false
+  };
+}
 
 /**
  * Format date nicely for email display
@@ -511,38 +580,45 @@ export async function sendTransactionDocketEmail(params: {
   let errorMessage: string | undefined;
 
   if (hasSmtpCreds) {
-    try {
-      const transporter = nodemailer.createTransport({
-        host: emailSettings.smtpHost,
-        port: emailSettings.smtpPort || 587,
-        secure: emailSettings.smtpSecure ?? false,
-        auth: {
-          user: emailSettings.smtpUser,
-          pass: emailSettings.smtpPassword
-        },
-        connectionTimeout: 8000,
-        greetingTimeout: 8000
-      });
+    const nodemailer = await getNodemailer();
+    if (!nodemailer) {
+      dispatchStatus = 'simulated';
+      statusMessage = `Email simulated for ${targetRecipients.join(', ')}. (Notice: 'nodemailer' package not found in node_modules; run 'npm install' to enable live SMTP delivery).`;
+      console.warn(`[EmailService] 'nodemailer' not found. Simulating dispatch for #${transaction.transactionNo}`);
+    } else {
+      try {
+        const transporter = nodemailer.createTransport({
+          host: emailSettings.smtpHost,
+          port: emailSettings.smtpPort || 587,
+          secure: emailSettings.smtpSecure ?? false,
+          auth: {
+            user: emailSettings.smtpUser,
+            pass: emailSettings.smtpPassword
+          },
+          connectionTimeout: 8000,
+          greetingTimeout: 8000
+        });
 
-      const sender = `"${emailSettings.senderName || 'Weighbridge Automated Dispatch'}" <${emailSettings.senderEmail || emailSettings.smtpUser}>`;
+        const sender = `"${emailSettings.senderName || 'Weighbridge Automated Dispatch'}" <${emailSettings.senderEmail || emailSettings.smtpUser}>`;
 
-      await transporter.sendMail({
-        from: sender,
-        to: targetRecipients.join(', '),
-        subject,
-        text: textContent,
-        html: htmlContent
-      });
+        await transporter.sendMail({
+          from: sender,
+          to: targetRecipients.join(', '),
+          subject,
+          text: textContent,
+          html: htmlContent
+        });
 
-      dispatchStatus = 'sent';
-      statusMessage = `Email successfully dispatched via SMTP (${emailSettings.smtpHost}) to ${targetRecipients.join(', ')}`;
-      console.log(`[EmailService] Live email dispatched for ticket #${transaction.transactionNo} to ${targetRecipients.join(', ')}`);
-    } catch (sendErr: any) {
-      console.warn(`[EmailService] SMTP transmission failed:`, sendErr.message);
-      // If live SMTP fails, log failure but don't crash caller
-      dispatchStatus = 'failed';
-      errorMessage = sendErr.message;
-      statusMessage = `SMTP Transmission Error: ${sendErr.message}`;
+        dispatchStatus = 'sent';
+        statusMessage = `Email successfully dispatched via SMTP (${emailSettings.smtpHost}) to ${targetRecipients.join(', ')}`;
+        console.log(`[EmailService] Live email dispatched for ticket #${transaction.transactionNo} to ${targetRecipients.join(', ')}`);
+      } catch (sendErr: any) {
+        console.warn(`[EmailService] SMTP transmission failed:`, sendErr.message);
+        const formatted = formatSmtpErrorMessage(sendErr.message);
+        dispatchStatus = 'failed';
+        errorMessage = formatted.userFriendly;
+        statusMessage = `SMTP Transmission Error: ${formatted.userFriendly}`;
+      }
     }
   } else {
     // Simulated delivery (e.g. preview environment or SMTP credentials not configured yet)
@@ -686,33 +762,40 @@ export async function sendReportSummaryEmail(params: {
   );
 
   if (hasSmtpCreds) {
-    try {
-      const transporter = nodemailer.createTransport({
-        host: emailSettings.smtpHost,
-        port: emailSettings.smtpPort || 587,
-        secure: emailSettings.smtpSecure ?? false,
-        auth: {
-          user: emailSettings.smtpUser,
-          pass: emailSettings.smtpPassword
-        }
-      });
+    const nodemailer = await getNodemailer();
+    if (!nodemailer) {
+      dispatchStatus = 'simulated';
+      message = `Report summary simulated for ${targetRecipients.join(', ')} ('nodemailer' package not installed; run 'npm install').`;
+    } else {
+      try {
+        const transporter = nodemailer.createTransport({
+          host: emailSettings.smtpHost,
+          port: emailSettings.smtpPort || 587,
+          secure: emailSettings.smtpSecure ?? false,
+          auth: {
+            user: emailSettings.smtpUser,
+            pass: emailSettings.smtpPassword
+          }
+        });
 
-      const sender = `"${emailSettings.senderName || 'Weighbridge Report Dispatch'}" <${emailSettings.senderEmail || emailSettings.smtpUser}>`;
+        const sender = `"${emailSettings.senderName || 'Weighbridge Report Dispatch'}" <${emailSettings.senderEmail || emailSettings.smtpUser}>`;
 
-      await transporter.sendMail({
-        from: sender,
-        to: targetRecipients.join(', '),
-        subject,
-        text: summaryText,
-        html
-      });
+        await transporter.sendMail({
+          from: sender,
+          to: targetRecipients.join(', '),
+          subject,
+          text: summaryText,
+          html
+        });
 
-      dispatchStatus = 'sent';
-      message = `Report summary dispatched to ${targetRecipients.join(', ')}`;
-    } catch (err: any) {
-      dispatchStatus = 'failed';
-      errorMessage = err.message;
-      message = `SMTP error: ${err.message}`;
+        dispatchStatus = 'sent';
+        message = `Report summary dispatched to ${targetRecipients.join(', ')}`;
+      } catch (err: any) {
+        const formatted = formatSmtpErrorMessage(err.message);
+        dispatchStatus = 'failed';
+        errorMessage = formatted.userFriendly;
+        message = `SMTP error: ${formatted.userFriendly}`;
+      }
     }
   } else {
     dispatchStatus = 'simulated';
@@ -748,6 +831,9 @@ export async function sendTestEmail(
   message: string;
   status: 'sent' | 'simulated' | 'failed';
   error?: string;
+  rawError?: string;
+  isGoogleAppPasswordRequired?: boolean;
+  helpLink?: string;
 }> {
   const currentSettings = DB.getSystemSettings().emailSettings || DEFAULT_EMAIL_SETTINGS;
   const config = { ...currentSettings, ...tempConfig };
@@ -782,6 +868,14 @@ export async function sendTestEmail(
   const hasSmtpCreds = Boolean(config.smtpHost && config.smtpUser && config.smtpPassword);
 
   if (hasSmtpCreds) {
+    const nodemailer = await getNodemailer();
+    if (!nodemailer) {
+      return {
+        success: false,
+        message: "The 'nodemailer' module is not found in your local project's node_modules. Please open your command prompt/terminal in the project folder and run: npm install nodemailer",
+        status: 'failed'
+      };
+    }
     try {
       const transporter = nodemailer.createTransport({
         host: config.smtpHost,
@@ -815,21 +909,27 @@ export async function sendTestEmail(
         status: 'sent'
       };
     } catch (err: any) {
+      const formatted = formatSmtpErrorMessage(err.message);
       DB.logError({
         action: 'SMTP Test Failed',
         module: 'Settings',
-        errorCode: 'ERR_SMTP_VERIFICATION_FAILED',
-        errorReason: err.message,
-        details: `Connection check to host ${config.smtpHost}:${config.smtpPort} failed.`,
-        resolution: 'Check SMTP host address, port, and authentication credentials.',
+        errorCode: formatted.isGoogleAppPasswordRequired ? 'ERR_GOOGLE_APP_PASSWORD_REQUIRED' : 'ERR_SMTP_VERIFICATION_FAILED',
+        errorReason: formatted.userFriendly,
+        details: `Connection check to host ${config.smtpHost}:${config.smtpPort} failed: ${err.message}`,
+        resolution: formatted.isGoogleAppPasswordRequired 
+          ? 'Generate a 16-character Google App Password at https://myaccount.google.com/apppasswords and enter it in the SMTP Password field.'
+          : 'Check SMTP host address, port, and authentication credentials.',
         level: 'error'
       });
 
       return {
         success: false,
-        message: `SMTP Connection Failed: ${err.message}`,
+        message: formatted.userFriendly,
+        rawError: err.message,
+        isGoogleAppPasswordRequired: formatted.isGoogleAppPasswordRequired,
+        helpLink: formatted.helpLink,
         status: 'failed',
-        error: err.message
+        error: formatted.userFriendly
       };
     }
   } else {

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Mail, Send, CheckCircle2, AlertTriangle, RefreshCw, ShieldCheck, 
-  Server, Key, Eye, EyeOff, Radio, Building2, User, FileText, Check, Clock, HelpCircle, Loader2
+  Server, Key, Eye, EyeOff, Radio, Building2, User, FileText, Check, Clock, HelpCircle, Loader2, ExternalLink
 } from 'lucide-react';
 import { EmailSettings, EmailDispatchLog, DEFAULT_EMAIL_SETTINGS } from '../types';
 import { api } from '../utils/api';
@@ -293,13 +293,66 @@ export default function EmailSettingsCard({
 
         {/* Section 3: SMTP Server Connection Parameters */}
         <div className="bg-slate-50 p-4 rounded-xl border-2 border-slate-950 shadow-[2px_2px_0px_#000] space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-mono font-black uppercase text-slate-900 flex items-center gap-2">
               <Server className="w-4 h-4 text-orange-500" /> SMTP Gateway & Mail Server Parameters
             </h3>
-            <span className="text-[10px] font-mono text-slate-500 bg-white px-2 py-0.5 rounded border border-slate-300">
-              Standard SMTP / TLS / SSL
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] font-mono text-slate-500 font-bold uppercase">Presets:</span>
+              <button
+                type="button"
+                onClick={() => setSettings(prev => ({
+                  ...prev,
+                  smtpHost: 'smtp.gmail.com',
+                  smtpPort: 587,
+                  smtpSecure: false,
+                  senderName: prev.senderName || 'Weighbridge Automated Dispatch'
+                }))}
+                className="px-2 py-0.5 bg-white hover:bg-orange-50 text-slate-800 text-[10px] font-mono font-bold rounded border border-slate-300 hover:border-orange-500 transition-colors cursor-pointer"
+              >
+                Gmail
+              </button>
+              <button
+                type="button"
+                onClick={() => setSettings(prev => ({
+                  ...prev,
+                  smtpHost: 'smtp.office365.com',
+                  smtpPort: 587,
+                  smtpSecure: false,
+                  senderName: prev.senderName || 'Weighbridge Automated Dispatch'
+                }))}
+                className="px-2 py-0.5 bg-white hover:bg-orange-50 text-slate-800 text-[10px] font-mono font-bold rounded border border-slate-300 hover:border-orange-500 transition-colors cursor-pointer"
+              >
+                Office 365
+              </button>
+            </div>
+          </div>
+
+          {/* Dedicated Google / Gmail App Password Notice */}
+          <div className="p-3 bg-amber-50/90 border-2 border-amber-300 rounded-lg text-xs text-amber-950 space-y-1.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5 font-mono font-bold text-[11px] text-amber-900 uppercase">
+                <ShieldCheck className="w-4 h-4 text-amber-600" />
+                <span>Using Gmail / Google Workspace? (App Password Required)</span>
+              </div>
+              <a 
+                href="https://myaccount.google.com/apppasswords" 
+                target="_blank" 
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] font-mono font-bold text-blue-700 hover:underline hover:text-blue-900 bg-white px-2 py-0.5 rounded border border-amber-200"
+              >
+                Generate App Password <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+            <p className="text-[11px] text-amber-900 leading-relaxed font-sans">
+              Google does not allow your normal account login password for automated SMTP. You must use a 16-character <strong>App Password</strong>:
+            </p>
+            <ol className="list-decimal list-inside text-[11px] text-amber-950 space-y-0.5 font-mono">
+              <li>Enable <strong>2-Step Verification</strong> on your Google Account (<a href="https://myaccount.google.com/security" target="_blank" rel="noreferrer" className="underline text-blue-700">security settings</a>).</li>
+              <li>Open <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer" className="underline text-blue-700 font-bold">myaccount.google.com/apppasswords</a>.</li>
+              <li>Under app name, type <strong>Weighbridge</strong> and click <strong>Create</strong>.</li>
+              <li>Copy the 16-letter code (e.g., <code className="bg-white px-1.5 py-0.5 rounded border border-amber-300 font-bold text-slate-900">abcd efgh ijkl mnop</code>) and paste it into <strong>SMTP Password</strong> below.</li>
+            </ol>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
@@ -452,16 +505,44 @@ export default function EmailSettingsCard({
 
           {/* Test result display */}
           {testResult && (
-            <div className={`p-3 rounded-lg border-2 text-xs font-mono ${
+            <div className={`p-4 rounded-xl border-2 text-xs font-mono space-y-2 ${
               testResult.success 
-                ? 'bg-emerald-50 border-emerald-500 text-emerald-950' 
-                : 'bg-rose-50 border-rose-500 text-rose-950'
+                ? 'bg-emerald-50 border-emerald-500 text-emerald-950 shadow-[2px_2px_0px_#10B981]' 
+                : 'bg-rose-50 border-rose-500 text-rose-950 shadow-[2px_2px_0px_#EF4444]'
             }`}>
-              <div className="flex items-center gap-2 font-bold mb-1">
-                {testResult.success ? <CheckCircle2 className="w-4 h-4 text-emerald-600" /> : <AlertTriangle className="w-4 h-4 text-rose-600" />}
-                <span>Status: {testResult.status.toUpperCase()}</span>
+              <div className="flex items-center gap-2 font-black">
+                {testResult.success ? <CheckCircle2 className="w-5 h-5 text-emerald-600" /> : <AlertTriangle className="w-5 h-5 text-rose-600" />}
+                <span className="uppercase text-sm">Status: {testResult.status.toUpperCase()}</span>
               </div>
-              <p>{testResult.message}</p>
+              <p className="leading-relaxed">{testResult.message}</p>
+
+              {/* Specific Google / Gmail Resolution Card */}
+              {(testResult.isGoogleAppPasswordRequired || testResult.message?.includes('App Password') || testResult.message?.includes('534')) && (
+                <div className="mt-3 p-3 bg-white border-2 border-amber-400 rounded-lg text-amber-950 font-sans space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-mono font-black text-xs uppercase text-amber-900 flex items-center gap-1.5">
+                      <Key className="w-4 h-4 text-amber-600" /> Resolution: Generate a 16-character App Password
+                    </span>
+                    <a 
+                      href="https://myaccount.google.com/apppasswords" 
+                      target="_blank" 
+                      rel="noreferrer"
+                      className="px-3 py-1 bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-mono font-black rounded border border-slate-950 shadow-[1px_1px_0px_#000] flex items-center gap-1"
+                    >
+                      Open Google App Passwords <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                  <p className="text-xs text-slate-700">
+                    Your personal Google password cannot be used directly with SMTP when 2-Step Verification is active. Follow these quick steps:
+                  </p>
+                  <ol className="list-decimal list-inside text-xs text-slate-800 space-y-1 font-mono">
+                    <li>Click the button above to go to <strong>Google App Passwords</strong>.</li>
+                    <li>Type an app name like <strong>Weighbridge</strong> and click <strong>Create</strong>.</li>
+                    <li>Copy the 16-character password provided by Google (without spaces).</li>
+                    <li>Paste that 16-letter code into the <strong>SMTP Password</strong> field above and click <strong>Save Configurations</strong>.</li>
+                  </ol>
+                </div>
+              )}
             </div>
           )}
         </div>

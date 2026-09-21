@@ -219,7 +219,7 @@ export const api = {
   getEmailSettings: () => request<any>('/api/email-settings'),
   saveEmailSettings: (body: any) => request<any>('/api/email-settings', { method: 'POST', body: JSON.stringify(body) }),
   testEmailConnection: (body: { testEmail: string; config?: any }) =>
-    request<{ success: boolean; message: string; status: 'sent' | 'simulated' | 'failed'; error?: string }>('/api/email/test', { method: 'POST', body: JSON.stringify(body) }),
+    request<{ success: boolean; message: string; status: 'sent' | 'simulated' | 'failed'; error?: string; rawError?: string; isGoogleAppPasswordRequired?: boolean; helpLink?: string }>('/api/email/test', { method: 'POST', body: JSON.stringify(body) }),
   sendTransactionEmail: (transactionId: string, body?: { recipients?: string[]; customMessage?: string; includeCompanyEmail?: boolean }) =>
     request<{ success: boolean; message: string; recipients: string[]; status: 'sent' | 'simulated' | 'failed'; error?: string; log?: any }>(
       `/api/transactions/${encodeURIComponent(transactionId)}/send-email`, 
