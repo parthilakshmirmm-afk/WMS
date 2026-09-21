@@ -835,14 +835,18 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
               />
             </div>
             <div className="col-span-1">
-              <label className="block text-xs font-medium text-slate-500">Email Address</label>
+              <label className="block text-xs font-medium text-slate-500 flex items-center justify-between">
+                <span>Company Email Address</span>
+                <span className="text-[10px] text-orange-600 font-bold">Docket Dispatch</span>
+              </label>
               <input 
                 type="email" 
-                placeholder="billing@company.com"
+                placeholder="dispatch@clientcompany.com"
                 value={customerForm.email}
                 onChange={e => setCustomerForm({...customerForm, email: e.target.value})}
                 className="mt-1 w-full p-2.5 bg-slate-50 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none"
               />
+              <p className="text-[10px] text-slate-400 mt-0.5">Weighment tickets can be automatically or manually emailed to this address.</p>
             </div>
           </div>
 

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Settings, Radio, Building2, ShieldCheck, Check, AlertTriangle, RefreshCw, Sliders, Camera, Video, Printer, GitBranch, Layers
+  Settings, Radio, Building2, ShieldCheck, Check, AlertTriangle, RefreshCw, Sliders, Camera, Video, Printer, GitBranch, Layers, Mail
 } from 'lucide-react';
 import { api } from '../utils/api';
 import { 
@@ -9,6 +9,7 @@ import {
 } from '../types';
 import CCTVSettingsCard from './CCTVSettingsCard';
 import PrintDesignerCard from './PrintDesignerCard';
+import EmailSettingsCard from './EmailSettingsCard';
 import { DEFAULT_PRINT_SETTINGS } from './TicketTemplate';
 
 interface SettingsViewProps {
@@ -88,7 +89,7 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
   const [weighingProcesses, setWeighingProcesses] = useState<WeighingProcessConfig[]>(DEFAULT_WEIGHING_PROCESSES);
 
   // Tab selector state
-  const [activeTab, setActiveTab] = useState<'all' | 'print_designer' | 'cctv' | 'process' | 'controller' | 'branding' | 'udf'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'email' | 'process' | 'print_designer' | 'cctv' | 'controller' | 'branding' | 'udf'>('all');
 
   // Fetch current configs
   const loadSettings = async () => {
@@ -498,7 +499,8 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
       <div className="flex flex-wrap items-center gap-2 p-2 bg-slate-100 border-2 border-slate-950 rounded-xl shadow-[2px_2px_0px_#000]">
         {[
           { id: 'all', label: 'All Settings', icon: Settings },
-          { id: 'process', label: 'Weighing Processes', icon: GitBranch, highlight: true },
+          { id: 'email', label: 'Email Notifications', icon: Mail, highlight: true },
+          { id: 'process', label: 'Weighing Processes', icon: GitBranch, highlight: false },
           { id: 'print_designer', label: 'Docket & Printout Designer', icon: Printer, highlight: false },
           { id: 'cctv', label: 'IP CCTV Cameras', icon: Camera, highlight: false },
           { id: 'controller', label: 'Controller & Scale', icon: Radio },
@@ -530,6 +532,15 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
 
       <div id="settings-view-main" className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       
+      {/* EMAIL NOTIFICATIONS & DISPATCH CARD */}
+      {(activeTab === 'all' || activeTab === 'email') && (
+        <EmailSettingsCard
+          hasWritePrivilege={hasWritePrivilege()}
+          onSuccess={msg => { setSuccessMsg(msg); setTimeout(() => setSuccessMsg(''), 4000); }}
+          onError={msg => { setErrorMsg(msg); setTimeout(() => setErrorMsg(''), 5000); }}
+        />
+      )}
+
       {/* 0. DOCKET & PRINTOUT FORMAT DESIGNER & LIVE PREVIEW */}
       {(activeTab === 'all' || activeTab === 'print_designer') && (
         <PrintDesignerCard

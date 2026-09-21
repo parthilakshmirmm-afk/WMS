@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import { 
   User, Role, Vehicle, Customer, Material, Transporter, Driver, Source, Destination,
   WeighmentTransaction, WeighingControllerSettings, SystemSettings, AuditLog,
-  CameraConfig, CCTVSettings, DEFAULT_WEIGHING_PROCESSES
+  CameraConfig, CCTVSettings, DEFAULT_WEIGHING_PROCESSES, EmailDispatchLog, DEFAULT_EMAIL_SETTINGS
 } from '../src/types';
 
 const DATA_DIR = path.join(process.cwd(), 'data');
@@ -35,6 +35,7 @@ interface DBState {
   cctv_settings: CCTVSettings;
   system_settings: SystemSettings;
   audit_logs: AuditLog[];
+  email_logs: EmailDispatchLog[];
 }
 
 const DEFAULT_STATE: DBState = {
@@ -243,7 +244,8 @@ const DEFAULT_STATE: DBState = {
       termsAndConditions: 'Goods once weighed and dispatched cannot be re-weighed without authorization. Drivers must check tare/gross before leaving scale.',
       signatureTitles: ['Weighbridge Operator', 'Driver Signature', 'Security / Gate Clearance']
     },
-    weighingProcesses: DEFAULT_WEIGHING_PROCESSES
+    weighingProcesses: DEFAULT_WEIGHING_PROCESSES,
+    emailSettings: DEFAULT_EMAIL_SETTINGS
   },
   cctv_settings: {
     enabled: true,
@@ -283,7 +285,8 @@ const DEFAULT_STATE: DBState = {
     { id: 'log_1', timestamp: '2026-07-06T09:00:00.000Z', username: 'admin', role: 'Admin', action: 'System Init', module: 'System', details: 'Weighbridge Database Initialized successfully.' },
     { id: 'log_2', timestamp: '2026-07-06T09:15:00.000Z', username: 'operator', role: 'Operator', action: 'Weighment First Weight', module: 'Weighment', details: 'First weight (24500 kg) captured for MH-12-PQ-9876.' },
     { id: 'log_3', timestamp: '2026-07-06T10:30:00.000Z', username: 'operator', role: 'Operator', action: 'Weighment Second Weight', module: 'Weighment', details: 'Completed transaction WB-20260706-001 with net weight 16000 kg.' }
-  ]
+  ],
+  email_logs: []
 };
 
 const JSON_DB_PATH = path.join(DATA_DIR, 'weighbridge_db.json');
@@ -303,9 +306,14 @@ function loadInitialState(): DBState {
           : DEFAULT_STATE.customers,
         sources: (parsed.sources && parsed.sources.length > 0) ? parsed.sources : DEFAULT_STATE.sources,
         destinations: (parsed.destinations && parsed.destinations.length > 0) ? parsed.destinations : DEFAULT_STATE.destinations,
+        email_logs: (parsed.email_logs && parsed.email_logs.length > 0) ? parsed.email_logs : [],
         system_settings: {
           ...DEFAULT_STATE.system_settings,
           ...(parsed.system_settings || {}),
+          emailSettings: {
+            ...DEFAULT_EMAIL_SETTINGS,
+            ...(parsed.system_settings?.emailSettings || {})
+          },
           weighingProcesses: (parsed.system_settings?.weighingProcesses && parsed.system_settings.weighingProcesses.length > 0) 
             ? parsed.system_settings.weighingProcesses 
             : DEFAULT_STATE.system_settings.weighingProcesses
@@ -1185,11 +1193,23 @@ export class DB {
   }
 
   public static logError(
-    username: string,
-    role: string,
-    action: string,
-    module: string,
-    errorReason: string,
+    usernameOrObj: string | {
+      username?: string;
+      role?: string;
+      action: string;
+      module: string;
+      errorReason: string;
+      details?: string;
+      errorCode?: string;
+      stack?: string;
+      endpoint?: string;
+      resolution?: string;
+      level?: 'warning' | 'error' | 'critical';
+    },
+    role?: string,
+    action?: string,
+    module?: string,
+    errorReason?: string,
     details?: string,
     extra?: {
       errorCode?: string;
@@ -1199,16 +1219,36 @@ export class DB {
       level?: 'warning' | 'error' | 'critical';
     }
   ): AuditLog {
+    if (typeof usernameOrObj === 'object' && usernameOrObj !== null) {
+      const obj = usernameOrObj;
+      return this.logAction(
+        obj.username || 'system',
+        obj.role || 'System',
+        obj.action,
+        obj.module,
+        obj.details || obj.errorReason,
+        {
+          level: obj.level || 'error',
+          errorCode: obj.errorCode || 'ERR_SYSTEM_EXCEPTION',
+          errorReason: obj.errorReason,
+          stack: obj.stack,
+          endpoint: obj.endpoint,
+          status: 'failed',
+          resolution: obj.resolution
+        }
+      );
+    }
+
     return this.logAction(
-      username || 'system',
+      (usernameOrObj as string) || 'system',
       role || 'System',
-      action,
-      module,
-      details || errorReason,
+      action || 'System Error',
+      module || 'Core',
+      details || errorReason || 'System Exception',
       {
         level: extra?.level || 'error',
         errorCode: extra?.errorCode || 'ERR_SYSTEM_EXCEPTION',
-        errorReason,
+        errorReason: errorReason || 'An error occurred',
         stack: extra?.stack,
         endpoint: extra?.endpoint,
         status: 'failed',
@@ -1439,6 +1479,32 @@ export class DB {
 
   public static saveCCTVSettings(settings: CCTVSettings) {
     cachedState.cctv_settings = settings;
+    persistJsonDebounced();
+  }
+
+  // --- Email Settings & Logs ---
+  public static getEmailSettings() {
+    return cachedState.system_settings.emailSettings || DEFAULT_EMAIL_SETTINGS;
+  }
+
+  public static saveEmailSettings(emailSettings: any) {
+    cachedState.system_settings.emailSettings = {
+      ...(cachedState.system_settings.emailSettings || DEFAULT_EMAIL_SETTINGS),
+      ...emailSettings
+    };
+    persistJsonDebounced();
+  }
+
+  public static getEmailLogs(): EmailDispatchLog[] {
+    return cachedState.email_logs || [];
+  }
+
+  public static addEmailLog(log: EmailDispatchLog) {
+    if (!cachedState.email_logs) cachedState.email_logs = [];
+    cachedState.email_logs.unshift(log);
+    if (cachedState.email_logs.length > 500) {
+      cachedState.email_logs = cachedState.email_logs.slice(0, 500);
+    }
     persistJsonDebounced();
   }
 

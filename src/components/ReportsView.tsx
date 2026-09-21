@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Compass, Search, Filter, Printer, Download, RefreshCw, FileText, 
   Trash2, ShieldAlert, ArrowRightLeft, User, Check, ShieldCheck, BadgeInfo, Eye, Tag,
-  Pencil, Lock, Scale, AlertTriangle, GitBranch, Zap
+  Pencil, Lock, Scale, AlertTriangle, GitBranch, Zap, Mail
 } from 'lucide-react';
 import { api } from '../utils/api';
 import { 
@@ -12,6 +12,8 @@ import {
 } from '../types';
 import { printReportLedger } from '../utils/printHelper';
 import SearchableSelect from './SearchableSelect';
+import EmailDocketModal from './EmailDocketModal';
+import EmailReportModal from './EmailReportModal';
 
 interface ReportsViewProps {
   onPrintTicket: (tx: WeighmentTransaction) => void;
@@ -99,6 +101,10 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [systemSettings, setSystemSettings] = useState<SystemSettings | null>(null);
+
+  // Email modal states
+  const [emailDocketTx, setEmailDocketTx] = useState<WeighmentTransaction | null>(null);
+  const [showEmailReportModal, setShowEmailReportModal] = useState(false);
 
   const fetchLogs = async () => {
     setLoading(true);
@@ -811,6 +817,13 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
                 >
                   <FileText className="w-3.5 h-3.5 text-rose-600" /> PDF
                 </button>
+                <button 
+                  onClick={() => setShowEmailReportModal(true)}
+                  className="px-3 py-1.5 bg-white border-2 border-slate-950 text-xs font-black text-slate-900 rounded-lg transition shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none flex items-center gap-1.5 hover:bg-slate-50 cursor-pointer"
+                  title="Email this report summary"
+                >
+                  <Mail className="w-3.5 h-3.5 text-orange-600" /> Email Report
+                </button>
               </>
             )}
           </div>
@@ -977,13 +990,23 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
                           )}
 
                           {tx.status === 'Completed' && !tx.isCancelled && (
-                            <button 
-                              onClick={() => onPrintTicket(tx)}
-                              className="p-1.5 text-slate-700 hover:text-blue-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors inline-flex items-center gap-1"
-                              title="Print Docket"
-                            >
-                              <Printer className="w-3.5 h-3.5" />
-                            </button>
+                            <>
+                              <button 
+                                onClick={() => onPrintTicket(tx)}
+                                className="p-1.5 text-slate-700 hover:text-blue-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors inline-flex items-center gap-1"
+                                title="Print Docket"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                              </button>
+                              <button 
+                                type="button"
+                                onClick={() => setEmailDocketTx(tx)}
+                                className="p-1.5 text-slate-700 hover:text-orange-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-orange-50 transition-colors inline-flex items-center gap-1 cursor-pointer"
+                                title="Email Docket to Default or Company Address"
+                              >
+                                <Mail className="w-3.5 h-3.5 text-orange-500" />
+                              </button>
+                            </>
                           )}
                           {!tx.isCancelled && hasDeletePrivilege() && (
                             <button 
@@ -1511,6 +1534,30 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
             </div>
           </div>
         </div>
+      )}
+
+      {/* MANUAL EMAIL DOCKET MODAL */}
+      {emailDocketTx && systemSettings && (
+        <EmailDocketModal
+          transaction={emailDocketTx}
+          systemSettings={systemSettings}
+          customers={customersList}
+          onClose={() => setEmailDocketTx(null)}
+          onSuccess={(msg) => { setSuccessMsg(msg); setTimeout(() => setSuccessMsg(''), 5000); }}
+        />
+      )}
+
+      {/* MANUAL EMAIL REPORT SUMMARY MODAL */}
+      {showEmailReportModal && systemSettings && (
+        <EmailReportModal
+          reportType={reportType.toUpperCase()}
+          dateRange={`${startDate || 'All Time'} to ${endDate || 'All Time'}`}
+          summaryText={`Filtered ${reportType.toUpperCase()} report: ${filteredTransactions.length} records matching current criteria.`}
+          transactionsCount={filteredTransactions.length}
+          systemSettings={systemSettings}
+          onClose={() => setShowEmailReportModal(false)}
+          onSuccess={(msg) => { setSuccessMsg(msg); setTimeout(() => setSuccessMsg(''), 5000); }}
+        />
       )}
 
     </div>

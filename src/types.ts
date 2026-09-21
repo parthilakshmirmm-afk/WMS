@@ -268,7 +268,55 @@ export interface SystemSettings {
   logoPosition?: 'left' | 'center' | 'right';
   logoHeight?: number;
   showLogoOnThermal?: boolean;
+  emailSettings?: EmailSettings;
 }
+
+export type EmailDispatchMode = 'automatic' | 'manual';
+
+export interface EmailSettings {
+  enabled: boolean;
+  dispatchMode: EmailDispatchMode;
+  defaultEmail: string;
+  sendToCompanyEmail: boolean;
+  smtpHost?: string;
+  smtpPort?: number;
+  smtpSecure?: boolean;
+  smtpUser?: string;
+  smtpPassword?: string;
+  senderName?: string;
+  senderEmail?: string;
+  subjectTemplate?: string;
+}
+
+export interface EmailDispatchLog {
+  id: string;
+  timestamp: string;
+  transactionNo?: string;
+  recipients: string[];
+  subject: string;
+  status: 'sent' | 'failed' | 'simulated';
+  dispatchType: 'automatic' | 'manual' | 'test';
+  errorDetails?: string;
+  operatorName?: string;
+  vehicleNumber?: string;
+  companyName?: string;
+  companyEmail?: string;
+}
+
+export const DEFAULT_EMAIL_SETTINGS: EmailSettings = {
+  enabled: true,
+  dispatchMode: 'automatic',
+  defaultEmail: 'parthilakshmi.rmm@gmail.com, dispatch@dgminerals.com',
+  sendToCompanyEmail: true,
+  smtpHost: 'smtp.gmail.com',
+  smtpPort: 587,
+  smtpSecure: false,
+  smtpUser: 'dispatch@dgminerals.com',
+  smtpPassword: '',
+  senderName: 'DG Weighbridge Automated Dispatch',
+  senderEmail: 'dispatch@dgminerals.com',
+  subjectTemplate: 'Weighment Certificate #{transactionNo} - {vehicleNumber} ({customerName})'
+};
 
 export interface AuditLog {
   id: string;

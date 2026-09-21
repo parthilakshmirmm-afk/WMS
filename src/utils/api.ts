@@ -213,5 +213,19 @@ export const api = {
   }) => request<{ success: boolean; log: any }>('/api/audit-logs/error', { method: 'POST', body: JSON.stringify(body) }),
   simulateAuditError: (errorType?: string) => 
     request<{ success: boolean; log: any }>('/api/audit-logs/simulate-error', { method: 'POST', body: JSON.stringify({ errorType: errorType || 'scale_timeout' }) }),
-  deleteAuditLog: (id: string) => request<{ success: boolean }>(`/api/audit-logs/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  deleteAuditLog: (id: string) => request<{ success: boolean }>(`/api/audit-logs/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  // Email Configuration & Dispatch
+  getEmailSettings: () => request<any>('/api/email-settings'),
+  saveEmailSettings: (body: any) => request<any>('/api/email-settings', { method: 'POST', body: JSON.stringify(body) }),
+  testEmailConnection: (body: { testEmail: string; config?: any }) =>
+    request<{ success: boolean; message: string; status: 'sent' | 'simulated' | 'failed'; error?: string }>('/api/email/test', { method: 'POST', body: JSON.stringify(body) }),
+  sendTransactionEmail: (transactionId: string, body?: { recipients?: string[]; customMessage?: string; includeCompanyEmail?: boolean }) =>
+    request<{ success: boolean; message: string; recipients: string[]; status: 'sent' | 'simulated' | 'failed'; error?: string; log?: any }>(
+      `/api/transactions/${encodeURIComponent(transactionId)}/send-email`, 
+      { method: 'POST', body: JSON.stringify(body || {}) }
+    ),
+  sendReportEmail: (body: { recipients?: string[]; reportType: string; dateRange?: string; summaryText: string; transactionsCount: number }) =>
+    request<{ success: boolean; message: string; recipients: string[]; status: 'sent' | 'simulated' | 'failed'; error?: string }>('/api/reports/send-email', { method: 'POST', body: JSON.stringify(body) }),
+  getEmailLogs: () => request<any[]>('/api/email/logs')
 };

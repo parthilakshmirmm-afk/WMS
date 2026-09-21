@@ -1,8 +1,9 @@
 import React, { useRef, useState } from 'react';
-import { Printer, X, FileText, CheckCircle2 } from 'lucide-react';
+import { Printer, X, FileText, CheckCircle2, Mail } from 'lucide-react';
 import { WeighmentTransaction, SystemSettings } from '../types';
 import TicketTemplate from './TicketTemplate';
 import { printDocketTicket } from '../utils/printHelper';
+import EmailDocketModal from './EmailDocketModal';
 
 interface TicketPrintProps {
   transaction: WeighmentTransaction;
@@ -13,6 +14,7 @@ interface TicketPrintProps {
 export default function TicketPrint({ transaction, systemSettings, onClose }: TicketPrintProps) {
   const defaultPaper = systemSettings.printFormat?.paperSize === 'Thermal_3inch' ? 'Thermal' : 'A4';
   const [printFormat, setPrintFormat] = useState<'A4' | 'Thermal'>(defaultPaper);
+  const [showEmailModal, setShowEmailModal] = useState(false);
   const printAreaRef = useRef<HTMLDivElement>(null);
 
   const accentColorMap = {
@@ -110,6 +112,15 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
 
           <div className="flex items-center gap-3">
             <button 
+              type="button"
+              onClick={() => setShowEmailModal(true)}
+              className="px-4 py-2.5 border-2 border-slate-950 bg-white hover:bg-slate-50 text-slate-900 text-xs font-black rounded-lg transition-all shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none font-mono uppercase flex items-center gap-2 cursor-pointer"
+              title="Email Docket to Default or Customer Master Address"
+            >
+              <Mail className="w-4 h-4 text-orange-500" />
+              <span>Email Docket</span>
+            </button>
+            <button 
               onClick={onClose}
               className="px-4 py-2.5 border-2 border-slate-950 text-slate-900 text-xs font-black rounded-lg hover:bg-slate-50 transition-all shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none font-mono uppercase"
             >
@@ -125,6 +136,14 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
         </div>
 
       </div>
+
+      {showEmailModal && (
+        <EmailDocketModal
+          transaction={transaction}
+          systemSettings={systemSettings}
+          onClose={() => setShowEmailModal(false)}
+        />
+      )}
     </div>
   );
 }

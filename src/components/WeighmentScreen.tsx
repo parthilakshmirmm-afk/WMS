@@ -597,7 +597,11 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
         }
       }
       
-      setSuccessMessage(`Ticket Saved Successfully: ${result.transactionNo}${selectedProcess === 'Tare Update' ? ' (Master Tare Updated)' : ''}`);
+      if ((result as any).emailDispatched && (result as any).emailRecipients?.length > 0) {
+        setSuccessMessage(`Ticket Saved: ${result.transactionNo}. Automated email docket dispatched to ${(result as any).emailRecipients.join(', ')}.`);
+      } else {
+        setSuccessMessage(`Ticket Saved Successfully: ${result.transactionNo}${selectedProcess === 'Tare Update' ? ' (Master Tare Updated)' : ''}`);
+      }
       handleClearForm();
       if (result.entryImagePath) setLiveEntrySnapshot(result.entryImagePath);
       if (result.exitImagePath) setLiveExitSnapshot(result.exitImagePath);

@@ -7,6 +7,12 @@ import dotenv from 'dotenv';
 import { DB, hashPassword } from './server/db';
 import { WeighmentTransaction, Vehicle, User, CameraConfig, CCTVSettings, SystemSettings } from './src/types';
 import { captureCameraSnapshot, buildFullCameraUrl } from './server/cctv';
+import { 
+  sendTransactionDocketEmail, 
+  sendReportSummaryEmail, 
+  sendTestEmail, 
+  resolveDocketRecipients 
+} from './server/emailService';
 
 // Load environment variables from .env file
 dotenv.config();
@@ -740,7 +746,22 @@ app.post('/api/transactions', async (req: Request, res: Response) => {
       `Completed standard weighment ticket ${completedTx.transactionNo} for vehicle ${completedTx.vehicleNumber}. Net: ${netWeightVal} kg.`
     );
 
-    res.json(completedTx);
+    // Automatic email dispatch if enabled
+    const emailSettings = DB.getEmailSettings();
+    let emailDispatched = false;
+    let emailRecipients: string[] = [];
+    if (emailSettings?.enabled && emailSettings?.dispatchMode === 'automatic') {
+      emailDispatched = true;
+      const resolved = resolveDocketRecipients(completedTx);
+      emailRecipients = resolved.recipients;
+      sendTransactionDocketEmail({
+        transaction: completedTx,
+        dispatchType: 'automatic',
+        operatorName
+      }).catch(err => console.warn('[AutoEmail] Background dispatch error:', err));
+    }
+
+    res.json({ ...completedTx, emailDispatched, emailRecipients });
     return;
   }
 
@@ -832,7 +853,22 @@ app.post('/api/transactions', async (req: Request, res: Response) => {
       `Saved complete single weighment ticket ${transactionNo} for ${vehicleNumber}. Net: ${netWeightVal} kg.`
     );
 
-    res.json(newTx);
+    // Automatic email dispatch if enabled
+    const emailSettings = DB.getEmailSettings();
+    let emailDispatched = false;
+    let emailRecipients: string[] = [];
+    if (emailSettings?.enabled && emailSettings?.dispatchMode === 'automatic') {
+      emailDispatched = true;
+      const resolved = resolveDocketRecipients(newTx);
+      emailRecipients = resolved.recipients;
+      sendTransactionDocketEmail({
+        transaction: newTx,
+        dispatchType: 'automatic',
+        operatorName
+      }).catch(err => console.warn('[AutoEmail] Background dispatch error:', err));
+    }
+
+    res.json({ ...newTx, emailDispatched, emailRecipients });
   } else {
     // Standard process - First Weight (goes to pending list)
     let finalEntryImagePath = entryImagePath;
@@ -1407,6 +1443,83 @@ app.post('/api/system-settings', express.json({ limit: '50mb' }), (req: Request,
   DB.saveSystemSettings(settings);
   logSystemAction(req, 'Update System Settings', 'Settings', `Updated Company to ${settings.companyName}`);
   res.json(settings);
+});
+
+// ==========================================
+// 9B. EMAIL NOTIFICATIONS & DISPATCH API
+// ==========================================
+app.get('/api/email-settings', (req: Request, res: Response) => {
+  res.json(DB.getEmailSettings());
+});
+
+app.post('/api/email-settings', express.json(), (req: Request, res: Response) => {
+  const settings = req.body;
+  DB.saveEmailSettings(settings);
+  logSystemAction(req, 'Update Email Settings', 'Settings', `Updated Email Settings: Mode=${settings.dispatchMode}, Enabled=${settings.enabled}, Default=${settings.defaultEmail}`);
+  res.json(DB.getEmailSettings());
+});
+
+app.post('/api/email/test', express.json(), async (req: Request, res: Response) => {
+  const { testEmail, config } = req.body;
+  const operatorName = (req.headers['x-user-name'] as string) || 'Admin';
+  try {
+    const result = await sendTestEmail(testEmail, config, operatorName);
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message, status: 'failed' });
+  }
+});
+
+app.post('/api/transactions/:id/send-email', express.json(), async (req: Request, res: Response) => {
+  const rawId = req.params.id;
+  const decodedId = decodeURIComponent(rawId || '').trim();
+  const txs = DB.getTransactions();
+  const tx = txs.find(t => t.id === decodedId || t.transactionNo === decodedId);
+
+  if (!tx) {
+    res.status(404).json({ success: false, error: `Transaction ${decodedId} not found` });
+    return;
+  }
+
+  const { recipients, customMessage, includeCompanyEmail } = req.body;
+  const operatorName = (req.headers['x-user-name'] as string) || tx.operatorName || 'Operator';
+
+  try {
+    const result = await sendTransactionDocketEmail({
+      transaction: tx,
+      recipients,
+      includeCompanyEmail,
+      customMessage,
+      dispatchType: 'manual',
+      operatorName
+    });
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message, status: 'failed' });
+  }
+});
+
+app.post('/api/reports/send-email', express.json(), async (req: Request, res: Response) => {
+  const { recipients, reportType, dateRange, summaryText, transactionsCount } = req.body;
+  const operatorName = (req.headers['x-user-name'] as string) || 'Operator';
+
+  try {
+    const result = await sendReportSummaryEmail({
+      recipients,
+      reportType: reportType || 'Transaction Ledger',
+      dateRange,
+      summaryText: summaryText || 'Report summary',
+      transactionsCount: transactionsCount || 0,
+      operatorName
+    });
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message, status: 'failed' });
+  }
+});
+
+app.get('/api/email/logs', (req: Request, res: Response) => {
+  res.json(DB.getEmailLogs());
 });
 
 // Admin-Level Logo Upload for Print Slip / Weighment Ticket
