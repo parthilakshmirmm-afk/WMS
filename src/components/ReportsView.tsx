@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Compass, Search, Filter, Printer, Download, RefreshCw, FileText, 
   Trash2, ShieldAlert, ArrowRightLeft, User, Check, ShieldCheck, BadgeInfo, Eye, Tag,
-  Pencil, Lock, Scale, AlertTriangle, GitBranch, Zap, Mail
+  Pencil, Lock, Scale, AlertTriangle, GitBranch, Zap, Mail, MessageSquare
 } from 'lucide-react';
 import { api } from '../utils/api';
 import { 
@@ -14,6 +14,7 @@ import { printReportLedger } from '../utils/printHelper';
 import SearchableSelect from './SearchableSelect';
 import EmailDocketModal from './EmailDocketModal';
 import EmailReportModal from './EmailReportModal';
+import WhatsAppDocketModal from './WhatsAppDocketModal';
 
 interface ReportsViewProps {
   onPrintTicket: (tx: WeighmentTransaction) => void;
@@ -102,8 +103,9 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
   const [successMsg, setSuccessMsg] = useState('');
   const [systemSettings, setSystemSettings] = useState<SystemSettings | null>(null);
 
-  // Email modal states
+  // Email & WhatsApp modal states
   const [emailDocketTx, setEmailDocketTx] = useState<WeighmentTransaction | null>(null);
+  const [whatsappDocketTx, setWhatsappDocketTx] = useState<WeighmentTransaction | null>(null);
   const [showEmailReportModal, setShowEmailReportModal] = useState(false);
 
   const fetchLogs = async () => {
@@ -1002,9 +1004,17 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
                                 type="button"
                                 onClick={() => setEmailDocketTx(tx)}
                                 className="p-1.5 text-slate-700 hover:text-orange-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-orange-50 transition-colors inline-flex items-center gap-1 cursor-pointer"
-                                title="Email Docket to Default or Company Address"
+                                title="Email Docket (includes Company Logo and CCTV Snapshots)"
                               >
                                 <Mail className="w-3.5 h-3.5 text-orange-500" />
+                              </button>
+                              <button 
+                                type="button"
+                                onClick={() => setWhatsappDocketTx(tx)}
+                                className="p-1.5 text-slate-700 hover:text-emerald-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-emerald-50 transition-colors inline-flex items-center gap-1 cursor-pointer"
+                                title="Send Docket by WhatsApp (Fast text-only without first & second images)"
+                              >
+                                <MessageSquare className="w-3.5 h-3.5 text-emerald-600" />
                               </button>
                             </>
                           )}
@@ -1543,6 +1553,24 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
           systemSettings={systemSettings}
           customers={customersList}
           onClose={() => setEmailDocketTx(null)}
+          onSuccess={(msg) => { setSuccessMsg(msg); setTimeout(() => setSuccessMsg(''), 5000); }}
+          onSwitchToWhatsApp={() => {
+            const target = emailDocketTx;
+            setEmailDocketTx(null);
+            setWhatsappDocketTx(target);
+          }}
+        />
+      )}
+
+      {/* MANUAL WHATSAPP DOCKET MODAL (WITHOUT FIRST AND SECOND IMAGES) */}
+      {whatsappDocketTx && systemSettings && (
+        <WhatsAppDocketModal
+          transaction={whatsappDocketTx}
+          systemSettings={systemSettings}
+          customers={customersList}
+          transporters={transportersList}
+          drivers={driversList}
+          onClose={() => setWhatsappDocketTx(null)}
           onSuccess={(msg) => { setSuccessMsg(msg); setTimeout(() => setSuccessMsg(''), 5000); }}
         />
       )}

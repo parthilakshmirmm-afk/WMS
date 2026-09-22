@@ -1,9 +1,10 @@
 import React, { useRef, useState } from 'react';
-import { Printer, X, FileText, CheckCircle2, Mail } from 'lucide-react';
+import { Printer, X, FileText, CheckCircle2, Mail, MessageSquare } from 'lucide-react';
 import { WeighmentTransaction, SystemSettings } from '../types';
 import TicketTemplate from './TicketTemplate';
 import { printDocketTicket } from '../utils/printHelper';
 import EmailDocketModal from './EmailDocketModal';
+import WhatsAppDocketModal from './WhatsAppDocketModal';
 
 interface TicketPrintProps {
   transaction: WeighmentTransaction;
@@ -15,6 +16,7 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
   const defaultPaper = systemSettings.printFormat?.paperSize === 'Thermal_3inch' ? 'Thermal' : 'A4';
   const [printFormat, setPrintFormat] = useState<'A4' | 'Thermal'>(defaultPaper);
   const [showEmailModal, setShowEmailModal] = useState(false);
+  const [showWhatsAppModal, setShowWhatsAppModal] = useState(false);
   const printAreaRef = useRef<HTMLDivElement>(null);
 
   const accentColorMap = {
@@ -115,10 +117,19 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
               type="button"
               onClick={() => setShowEmailModal(true)}
               className="px-4 py-2.5 border-2 border-slate-950 bg-white hover:bg-slate-50 text-slate-900 text-xs font-black rounded-lg transition-all shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none font-mono uppercase flex items-center gap-2 cursor-pointer"
-              title="Email Docket to Default or Customer Master Address"
+              title="Email Docket (includes Company Logo and CCTV Snapshots)"
             >
               <Mail className="w-4 h-4 text-orange-500" />
               <span>Email Docket</span>
+            </button>
+            <button 
+              type="button"
+              onClick={() => setShowWhatsAppModal(true)}
+              className="px-4 py-2.5 border-2 border-slate-950 bg-emerald-50 hover:bg-emerald-100 text-emerald-950 text-xs font-black rounded-lg transition-all shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none font-mono uppercase flex items-center gap-2 cursor-pointer"
+              title="Send Docket by WhatsApp (Fast text-only without first and second images)"
+            >
+              <MessageSquare className="w-4 h-4 text-emerald-600" />
+              <span>Send by WhatsApp</span>
             </button>
             <button 
               onClick={onClose}
@@ -142,6 +153,18 @@ export default function TicketPrint({ transaction, systemSettings, onClose }: Ti
           transaction={transaction}
           systemSettings={systemSettings}
           onClose={() => setShowEmailModal(false)}
+          onSwitchToWhatsApp={() => {
+            setShowEmailModal(false);
+            setShowWhatsAppModal(true);
+          }}
+        />
+      )}
+
+      {showWhatsAppModal && (
+        <WhatsAppDocketModal
+          transaction={transaction}
+          systemSettings={systemSettings}
+          onClose={() => setShowWhatsAppModal(false)}
         />
       )}
     </div>

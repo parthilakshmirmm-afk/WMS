@@ -227,5 +227,22 @@ export const api = {
     ),
   sendReportEmail: (body: { recipients?: string[]; reportType: string; dateRange?: string; summaryText: string; transactionsCount: number }) =>
     request<{ success: boolean; message: string; recipients: string[]; status: 'sent' | 'simulated' | 'failed'; error?: string }>('/api/reports/send-email', { method: 'POST', body: JSON.stringify(body) }),
-  getEmailLogs: () => request<any[]>('/api/email/logs')
+  getEmailLogs: () => request<any[]>('/api/email/logs'),
+
+  // WhatsApp Dispatch (Text-only without First and Second CCTV images)
+  sendTransactionWhatsApp: (transactionId: string, body?: { phone?: string; recipientName?: string; customMessage?: string }) =>
+    request<{
+      success: boolean;
+      transactionNo: string;
+      phone: string;
+      recipientName: string;
+      message: string;
+      whatsappText: string;
+      whatsappUrl: string;
+      excludeImages: boolean;
+      error?: string;
+    }>(
+      `/api/transactions/${encodeURIComponent(transactionId)}/send-whatsapp`,
+      { method: 'POST', body: JSON.stringify(body || {}) }
+    )
 };

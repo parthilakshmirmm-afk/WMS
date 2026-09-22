@@ -11,7 +11,8 @@ import {
   sendTransactionDocketEmail, 
   sendReportSummaryEmail, 
   sendTestEmail, 
-  resolveDocketRecipients 
+  resolveDocketRecipients,
+  generateDocketWhatsAppText
 } from './server/emailService';
 
 // Load environment variables from .env file
@@ -1496,6 +1497,55 @@ app.post('/api/transactions/:id/send-email', express.json(), async (req: Request
     res.json(result);
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message, status: 'failed' });
+  }
+});
+
+// WhatsApp Docket Dispatch (Text-only without First & Second CCTV Images)
+app.post('/api/transactions/:id/send-whatsapp', express.json(), async (req: Request, res: Response) => {
+  const rawId = req.params.id;
+  const decodedId = decodeURIComponent(rawId || '').trim();
+  const txs = DB.getTransactions();
+  const tx = txs.find(t => t.id === decodedId || t.transactionNo === decodedId);
+
+  if (!tx) {
+    res.status(404).json({ success: false, error: `Transaction ${decodedId} not found` });
+    return;
+  }
+
+  const { phone, recipientName, customMessage } = req.body;
+  const operatorName = (req.headers['x-user-name'] as string) || tx.operatorName || 'Operator';
+  const operatorRole = (req.headers['x-user-role'] as string) || 'Operator';
+
+  try {
+    const formattedText = generateDocketWhatsAppText(tx, customMessage);
+    const cleanPhone = (phone || '').replace(/[^0-9]/g, '');
+    const whatsappUrl = `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(formattedText)}`;
+
+    // Log the WhatsApp dispatch in audit trail
+    DB.logAction(
+      operatorName,
+      operatorRole,
+      'WhatsApp Docket Dispatched',
+      'Weighment',
+      `Weighment Certificate Docket #${tx.transactionNo} (${tx.vehicleNumber}) dispatched via WhatsApp to ${phone || 'Direct Recipient'} (Fast text-only mode without first & second CCTV images).`,
+      {
+        endpoint: `/api/transactions/${encodeURIComponent(decodedId)}/send-whatsapp`,
+        status: 'success'
+      }
+    );
+
+    res.json({
+      success: true,
+      transactionNo: tx.transactionNo,
+      phone: cleanPhone,
+      recipientName: recipientName || 'Direct Recipient',
+      message: 'WhatsApp docket generated successfully (without CCTV images).',
+      whatsappText: formattedText,
+      whatsappUrl,
+      excludeImages: true
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message });
   }
 });
 

@@ -37,6 +37,102 @@ async function getSharp(): Promise<any> {
 }
 
 /**
+ * Resiliently resolve an image path / URL from disk or data URI into a Buffer with mimeType and filename.
+ * Automatically rasterizes SVG logos to PNG using sharp for universal email client rendering.
+ */
+export async function resolveImageToBuffer(imagePath?: string): Promise<{ buffer: Buffer; mimeType: string; filename: string } | null> {
+  if (!imagePath || typeof imagePath !== 'string') return null;
+
+  try {
+    const cleanPath = imagePath.trim();
+
+    // 1. Data URI
+    if (cleanPath.startsWith('data:')) {
+      const commaIdx = cleanPath.indexOf(',');
+      if (commaIdx > -1) {
+        const meta = cleanPath.slice(0, commaIdx);
+        const base64Data = cleanPath.slice(commaIdx + 1);
+        const mimeMatch = meta.match(/data:(.*?);/);
+        const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+        const buffer = Buffer.from(base64Data, 'base64');
+        return { buffer, mimeType, filename: `snapshot_${Date.now()}.${mimeType.includes('png') ? 'png' : 'jpg'}` };
+      }
+    }
+
+    let resolvedFilePath = '';
+
+    // 2. Uploaded files: /api/uploads/xxx
+    if (cleanPath.startsWith('/api/uploads/')) {
+      resolvedFilePath = path.join(process.cwd(), 'data', 'uploads', cleanPath.replace('/api/uploads/', ''));
+    } 
+    // 3. CCTV Captures: /api/captures/xxx
+    else if (cleanPath.startsWith('/api/captures/')) {
+      resolvedFilePath = path.join(process.cwd(), 'data', 'captures', cleanPath.replace('/api/captures/', ''));
+    }
+    // 4. Mock CCTV assets: /assets/mocks/xxx
+    else if (cleanPath.startsWith('/assets/mocks/')) {
+      resolvedFilePath = path.join(process.cwd(), 'public', 'assets', 'mocks', cleanPath.replace('/assets/mocks/', ''));
+    }
+    // 5. Root public assets: e.g. /logo1.svg
+    else if (cleanPath.startsWith('/')) {
+      const publicPath = path.join(process.cwd(), 'public', cleanPath.slice(1));
+      if (fs.existsSync(publicPath)) {
+        resolvedFilePath = publicPath;
+      } else {
+        const directPath = path.join(process.cwd(), cleanPath.slice(1));
+        if (fs.existsSync(directPath)) {
+          resolvedFilePath = directPath;
+        }
+      }
+    } else {
+      resolvedFilePath = path.resolve(process.cwd(), cleanPath);
+    }
+
+    if (!resolvedFilePath || !fs.existsSync(resolvedFilePath)) {
+      return null;
+    }
+
+    const ext = path.extname(resolvedFilePath).toLowerCase();
+    const rawBuffer = fs.readFileSync(resolvedFilePath);
+
+    // If SVG logo/image, convert to crisp high-res PNG for email client reliability
+    if (ext === '.svg') {
+      const sharp = await getSharp();
+      if (sharp) {
+        try {
+          const pngBuffer = await sharp(rawBuffer).png({ quality: 90 }).toBuffer();
+          return {
+            buffer: pngBuffer,
+            mimeType: 'image/png',
+            filename: `${path.basename(resolvedFilePath, ext)}.png`
+          };
+        } catch {
+          // fallback to raw svg if conversion failed
+        }
+      }
+      return {
+        buffer: rawBuffer,
+        mimeType: 'image/svg+xml',
+        filename: path.basename(resolvedFilePath)
+      };
+    }
+
+    const mimeType = ext === '.png' ? 'image/png' :
+                     ext === '.webp' ? 'image/webp' :
+                     ext === '.gif' ? 'image/gif' : 'image/jpeg';
+
+    return {
+      buffer: rawBuffer,
+      mimeType,
+      filename: path.basename(resolvedFilePath)
+    };
+  } catch (err) {
+    console.warn(`[EmailService] Failed resolving image "${imagePath}":`, err);
+    return null;
+  }
+}
+
+/**
  * Parse raw SMTP errors and translate cryptic error codes (such as Google 534 InvalidSecondFactor)
  * into clear, actionable guidance.
  */
@@ -155,10 +251,26 @@ export function resolveDocketRecipients(
   };
 }
 
+export interface DocketHtmlOptions {
+  customMessage?: string;
+  logoUrlOrCid?: string;
+  entryImageUrlOrCid?: string;
+  exitImageUrlOrCid?: string;
+  includeCctvImages?: boolean;
+}
+
 /**
- * Generate a responsive HTML weighment ticket docket
+ * Generate a responsive HTML weighment ticket docket with Logo & CCTV Snapshot support
  */
-export function generateDocketHtml(tx: WeighmentTransaction, customMessage?: string): string {
+export function generateDocketHtml(
+  tx: WeighmentTransaction, 
+  customMessageOrOptions?: string | DocketHtmlOptions
+): string {
+  const options: DocketHtmlOptions = typeof customMessageOrOptions === 'string'
+    ? { customMessage: customMessageOrOptions, includeCctvImages: true }
+    : { includeCctvImages: true, ...(customMessageOrOptions || {}) };
+
+  const customMessage = options.customMessage;
   const settings = DB.getSystemSettings();
   const companyName = settings.companyName || 'DG Cement & Minerals Corp';
   const weighbridgeName = settings.weighbridgeName || 'Weighbridge Gate No. 1';
@@ -167,6 +279,16 @@ export function generateDocketHtml(tx: WeighmentTransaction, customMessage?: str
   const grossWeight = tx.firstWeight && tx.secondWeight ? Math.max(tx.firstWeight, tx.secondWeight) : tx.firstWeight;
   const tareWeight = tx.firstWeight && tx.secondWeight ? Math.min(tx.firstWeight, tx.secondWeight) : (tx.secondWeight || (tx.firstWeight - (tx.netWeight || 0)));
   const netWeight = tx.netWeight !== undefined ? tx.netWeight : Math.abs((tx.firstWeight || 0) - (tx.secondWeight || 0));
+
+  // Determine logo source
+  const showLogo = settings.showLogo !== false;
+  const logoSrc = options.logoUrlOrCid || (showLogo ? (settings.logoUrl || '') : '');
+
+  // Determine CCTV snapshots
+  const includeCctv = options.includeCctvImages !== false;
+  const entryImgSrc = includeCctv ? (options.entryImageUrlOrCid || tx.entryImagePath) : undefined;
+  const exitImgSrc = includeCctv ? (options.exitImageUrlOrCid || tx.exitImagePath) : undefined;
+  const hasCctvSnapshots = Boolean(entryImgSrc || exitImgSrc);
 
   return `
 <!DOCTYPE html>
@@ -184,7 +306,7 @@ export function generateDocketHtml(tx: WeighmentTransaction, customMessage?: str
       color: #0f172a;
     }
     .wrapper {
-      max-width: 640px;
+      max-width: 650px;
       margin: 0 auto;
       background: #ffffff;
       border: 2px solid #0f172a;
@@ -195,8 +317,15 @@ export function generateDocketHtml(tx: WeighmentTransaction, customMessage?: str
     .header {
       background-color: #0f172a;
       color: #ffffff;
-      padding: 24px 28px;
+      padding: 22px 26px;
       border-bottom: 3px solid #f97316;
+    }
+    .header-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .header-table td {
+      vertical-align: middle;
     }
     .header h1 {
       margin: 0 0 4px 0;
@@ -212,6 +341,12 @@ export function generateDocketHtml(tx: WeighmentTransaction, customMessage?: str
       text-transform: uppercase;
       letter-spacing: 1px;
       font-family: monospace;
+    }
+    .header-logo {
+      max-height: ${settings.logoHeight || 55}px;
+      max-width: 160px;
+      object-fit: contain;
+      display: inline-block;
     }
     .badge-bar {
       display: flex;
@@ -288,7 +423,7 @@ export function generateDocketHtml(tx: WeighmentTransaction, customMessage?: str
     .weights-table {
       width: 100%;
       border-collapse: collapse;
-      margin: 20px 0;
+      margin: 20px 0 16px 0;
       border: 2px solid #0f172a;
       border-radius: 8px;
       overflow: hidden;
@@ -317,6 +452,70 @@ export function generateDocketHtml(tx: WeighmentTransaction, customMessage?: str
       font-weight: 900;
       color: #166534;
     }
+    .cctv-panel {
+      margin: 20px 0 16px 0;
+      border: 2px solid #0f172a;
+      border-radius: 8px;
+      overflow: hidden;
+      background-color: #020617;
+    }
+    .cctv-header {
+      background-color: #0f172a;
+      color: #ffffff;
+      padding: 9px 14px;
+      border-bottom: 2px solid #f97316;
+      font-family: monospace;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      text-transform: uppercase;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .cctv-table {
+      width: 100%;
+      border-collapse: collapse;
+      background: #020617;
+    }
+    .cctv-card {
+      padding: 12px;
+      vertical-align: top;
+    }
+    .cctv-tag {
+      display: inline-block;
+      font-family: monospace;
+      font-size: 10px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 4px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .cctv-tag-in {
+      background-color: #14532d;
+      color: #bbf7d0;
+      border: 1px solid #22c55e;
+    }
+    .cctv-tag-out {
+      background-color: #713f12;
+      color: #fef08a;
+      border: 1px solid #eab308;
+    }
+    .cctv-img-frame {
+      margin-top: 8px;
+      border-radius: 6px;
+      overflow: hidden;
+      border: 1.5px solid #334155;
+      background-color: #000000;
+      text-align: center;
+    }
+    .cctv-img-frame img {
+      width: 100%;
+      max-height: 200px;
+      object-fit: cover;
+      display: block;
+    }
     .footer {
       background-color: #f8fafc;
       padding: 18px 28px;
@@ -336,8 +535,19 @@ export function generateDocketHtml(tx: WeighmentTransaction, customMessage?: str
 <body>
   <div class="wrapper">
     <div class="header">
-      <h1>${companyName}</h1>
-      <div class="sub">${weighbridgeName} • ${ticketTitle}</div>
+      <table class="header-table">
+        <tr>
+          ${logoSrc ? `
+          <td style="width: 120px; padding-right: 18px; text-align: left;">
+            <img src="${logoSrc}" alt="${companyName} Logo" class="header-logo" />
+          </td>
+          ` : ''}
+          <td>
+            <h1>${companyName}</h1>
+            <div class="sub">${weighbridgeName} • ${ticketTitle}</div>
+          </td>
+        </tr>
+      </table>
     </div>
 
     <div class="badge-bar">
@@ -396,7 +606,7 @@ export function generateDocketHtml(tx: WeighmentTransaction, customMessage?: str
         ` : ''}
       </div>
 
-      <!-- Weight Breakdown -->
+      <!-- Weight Breakdown Table -->
       <table class="weights-table">
         <thead>
           <tr>
@@ -425,6 +635,51 @@ export function generateDocketHtml(tx: WeighmentTransaction, customMessage?: str
           </tr>
         </tbody>
       </table>
+
+      ${hasCctvSnapshots ? `
+      <!-- CCTV Verification Panel (First and Second Weights) -->
+      <div class="cctv-panel">
+        <div class="cctv-header">
+          <span style="color: #f97316;">● AUDIT & SECURITY VERIFICATION: SCALE CCTV SNAPSHOTS</span>
+          <span style="font-size: 10px; color: #94a3b8;">SECURITY CERTIFIED</span>
+        </div>
+        <table class="cctv-table">
+          <tr>
+            ${entryImgSrc ? `
+            <td class="cctv-card" style="width: ${exitImgSrc ? '50%' : '100%'}; ${exitImgSrc ? 'border-right: 1px solid #1e293b;' : ''}">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                <span class="cctv-tag cctv-tag-in">1st Weight (Scale-In)</span>
+                <span style="color: #94a3b8; font-family: monospace; font-size: 10px;">${formatDateTime(tx.firstWeightTime)}</span>
+              </div>
+              <div class="cctv-img-frame">
+                <img src="${entryImgSrc}" alt="First Weight CCTV Snapshot" />
+              </div>
+              <div style="margin-top: 6px; font-family: monospace; font-size: 11px; color: #cbd5e1; display: flex; justify-content: space-between;">
+                <span style="color: #94a3b8;">Weight:</span>
+                <strong style="color: #4ade80;">${(tx.firstWeight || 0).toLocaleString()} kg</strong>
+              </div>
+            </td>
+            ` : ''}
+
+            ${exitImgSrc ? `
+            <td class="cctv-card" style="width: ${entryImgSrc ? '50%' : '100%'};">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                <span class="cctv-tag cctv-tag-out">2nd Weight (Scale-Out)</span>
+                <span style="color: #94a3b8; font-family: monospace; font-size: 10px;">${formatDateTime(tx.secondWeightTime)}</span>
+              </div>
+              <div class="cctv-img-frame">
+                <img src="${exitImgSrc}" alt="Second Weight CCTV Snapshot" />
+              </div>
+              <div style="margin-top: 6px; font-family: monospace; font-size: 11px; color: #cbd5e1; display: flex; justify-content: space-between;">
+                <span style="color: #94a3b8;">Weight:</span>
+                <strong style="color: #facc15;">${(tx.secondWeight || 0).toLocaleString()} kg</strong>
+              </div>
+            </td>
+            ` : ''}
+          </tr>
+        </table>
+      </div>
+      ` : ''}
     </div>
 
     <div class="footer">
@@ -436,6 +691,53 @@ export function generateDocketHtml(tx: WeighmentTransaction, customMessage?: str
 </body>
 </html>
   `.trim();
+}
+
+/**
+ * Generate formatted WhatsApp message text for Weighment Docket
+ * EXCLUDES first and second CCTV images as requested for fast text delivery.
+ */
+export function generateDocketWhatsAppText(
+  tx: WeighmentTransaction, 
+  customMessage?: string,
+  settingsParam?: SystemSettings
+): string {
+  const settings = settingsParam || DB.getSystemSettings();
+  const companyName = (settings.companyName || 'DG Cement & Minerals Corp').toUpperCase();
+  const weighbridgeName = settings.weighbridgeName || 'Weighbridge Gate No. 1';
+  const ticketTitle = (settings.ticketTitle || 'Weighment Certificate Docket').toUpperCase();
+  
+  const netWeight = tx.netWeight !== undefined ? tx.netWeight : Math.abs((tx.firstWeight || 0) - (tx.secondWeight || 0));
+  const netWeightMT = (netWeight / 1000).toFixed(2);
+
+  const lines: (string | null)[] = [
+    `⚖️ *${companyName}*`,
+    `📍 _${weighbridgeName}_`,
+    `━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `📋 *${ticketTitle}*`,
+    `🔢 *Docket No:* #${tx.transactionNo}`,
+    `🚛 *Vehicle Reg:* *${tx.vehicleNumber}*`,
+    `🏢 *Client / Customer:* ${tx.customerName || tx.supplierName || 'General Client'}`,
+    `📦 *Material / Cargo:* ${tx.materialName || 'Standard Load'}`,
+    tx.transporterName ? `🚚 *Transporter:* ${tx.transporterName}` : null,
+    tx.driverName ? `👤 *Driver:* ${tx.driverName}` : null,
+    `🔄 *Process:* ${tx.weighingProcess || tx.processType || 'Standard'}`,
+    (tx.source || tx.destination) ? `🛣️ *Route:* ${tx.source || 'Origin'} ➔ ${tx.destination || 'Destination'}` : null,
+    ``,
+    `⚖️ *WEIGHT CERTIFICATION:*`,
+    `├ 1️⃣ *First Weight:* ${(tx.firstWeight || 0).toLocaleString()} kg (${formatDateTime(tx.firstWeightTime)})`,
+    tx.secondWeight !== undefined ? `├ 2️⃣ *Second Weight:* ${(tx.secondWeight || 0).toLocaleString()} kg (${formatDateTime(tx.secondWeightTime)})` : null,
+    `└ 🏆 *CERTIFIED NET LOAD:* *${netWeight.toLocaleString()} KG* (*${netWeightMT} MT*)`,
+    ``,
+    tx.remarks ? `💬 *Remarks:* ${tx.remarks}` : null,
+    customMessage ? `📝 *Operator Note:* ${customMessage}` : null,
+    `👮 *Scale Operator:* ${tx.operatorName || 'Authorized Operator'}`,
+    `🕒 *Dispatched:* ${formatDateTime(new Date().toISOString())}`,
+    `━━━━━━━━━━━━━━━━━━━━━━━━`,
+    `_Computer-generated weighment certificate verified by Weighbridge System._`
+  ];
+
+  return lines.filter(line => line !== null).join('\n');
 }
 
 /**
@@ -564,7 +866,71 @@ export async function sendTransactionDocketEmail(params: {
         .replace('{customerName}', transaction.customerName || 'Company')
     : `Weighment Certificate Docket #${transaction.transactionNo} - ${transaction.vehicleNumber} (${(transaction.netWeight || 0).toLocaleString()} kg Net)`;
 
-  const htmlContent = generateDocketHtml(transaction, customMessage);
+  // Prepare email attachments (logo and CCTV snapshots) and resolve image sources
+  const attachments: any[] = [];
+  let logoSrc = '';
+  let entrySrc = '';
+  let exitSrc = '';
+
+  // 1. Resolve Company Logo
+  if (settings.showLogo !== false && settings.logoUrl) {
+    const logoRes = await resolveImageToBuffer(settings.logoUrl);
+    if (logoRes) {
+      const cid = 'companylogo@weighbridge';
+      attachments.push({
+        filename: logoRes.filename || 'company-logo.png',
+        content: logoRes.buffer,
+        cid,
+        contentType: logoRes.mimeType
+      });
+      // In live SMTP with nodemailer, cid: is best; in simulated or fallback, base64 data URI displays directly
+      logoSrc = `cid:${cid}`;
+    } else {
+      logoSrc = settings.logoUrl;
+    }
+  }
+
+  // 2. Resolve 1st Weight CCTV Snapshot (Scale-In)
+  if (transaction.entryImagePath) {
+    const entryRes = await resolveImageToBuffer(transaction.entryImagePath);
+    if (entryRes) {
+      const cid = 'entrycctv@weighbridge';
+      attachments.push({
+        filename: entryRes.filename || 'entry-cctv.jpg',
+        content: entryRes.buffer,
+        cid,
+        contentType: entryRes.mimeType
+      });
+      entrySrc = `cid:${cid}`;
+    } else {
+      entrySrc = transaction.entryImagePath;
+    }
+  }
+
+  // 3. Resolve 2nd Weight CCTV Snapshot (Scale-Out)
+  if (transaction.exitImagePath) {
+    const exitRes = await resolveImageToBuffer(transaction.exitImagePath);
+    if (exitRes) {
+      const cid = 'exitcctv@weighbridge';
+      attachments.push({
+        filename: exitRes.filename || 'exit-cctv.jpg',
+        content: exitRes.buffer,
+        cid,
+        contentType: exitRes.mimeType
+      });
+      exitSrc = `cid:${cid}`;
+    } else {
+      exitSrc = transaction.exitImagePath;
+    }
+  }
+
+  const htmlContent = generateDocketHtml(transaction, {
+    customMessage,
+    logoUrlOrCid: logoSrc,
+    entryImageUrlOrCid: entrySrc,
+    exitImageUrlOrCid: exitSrc,
+    includeCctvImages: true
+  });
   const textContent = generateDocketText(transaction, customMessage);
 
   // Check if SMTP is configured with real credentials
@@ -606,7 +972,8 @@ export async function sendTransactionDocketEmail(params: {
           to: targetRecipients.join(', '),
           subject,
           text: textContent,
-          html: htmlContent
+          html: htmlContent,
+          attachments: attachments.length > 0 ? attachments : undefined
         });
 
         dispatchStatus = 'sent';

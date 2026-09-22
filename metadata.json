@@ -1,6 +1,6 @@
 {
   "name": "Weighbridge Management System",
-  "description": "A complete web-based weighbridge management system for managing single and two-step vehicle weighment transactions, customer records, material types, transport/driver registries, RFID scans, and system reports with a professional dashboard and fine-grained user privilege controls.",
+  "description": "A complete web-based weighbridge management system for managing single and two-step vehicle weighment transactions, customer records, material types, transport/driver registries, RFID scans, CCTV IP cameras, ticket printing, and automated Email and WhatsApp docket dispatch.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

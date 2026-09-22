@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Mail, Send, CheckCircle2, AlertTriangle, X, Building2, User, Truck, ShieldCheck, Loader2 } from 'lucide-react';
+import { Mail, Send, CheckCircle2, AlertTriangle, X, Building2, User, Truck, ShieldCheck, Loader2, MessageSquare } from 'lucide-react';
 import { WeighmentTransaction, SystemSettings, Customer } from '../types';
 import { api } from '../utils/api';
 
@@ -9,6 +9,7 @@ interface EmailDocketModalProps {
   customers?: Customer[];
   onClose: () => void;
   onSuccess?: (message: string) => void;
+  onSwitchToWhatsApp?: () => void;
 }
 
 export default function EmailDocketModal({
@@ -16,7 +17,8 @@ export default function EmailDocketModal({
   systemSettings,
   customers = [],
   onClose,
-  onSuccess
+  onSuccess,
+  onSwitchToWhatsApp
 }: EmailDocketModalProps) {
   const emailSettings = systemSettings.emailSettings;
   const isEmailEnabled = emailSettings?.enabled ?? true;
@@ -292,32 +294,46 @@ export default function EmailDocketModal({
             </div>
 
             {/* Action Buttons */}
-            <div className="pt-2 flex items-center justify-end gap-3 border-t-2 border-slate-200">
-              <button 
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 border-2 border-slate-950 text-slate-800 text-xs font-black uppercase font-mono rounded-lg hover:bg-slate-100 transition shadow-[2px_2px_0px_#000]"
-              >
-                Close
-              </button>
+            <div className="pt-2 flex items-center justify-between gap-3 border-t-2 border-slate-200">
+              {onSwitchToWhatsApp ? (
+                <button
+                  type="button"
+                  onClick={onSwitchToWhatsApp}
+                  className="px-3.5 py-2 bg-emerald-50 hover:bg-emerald-100 border-2 border-slate-950 text-emerald-900 text-xs font-black uppercase font-mono rounded-lg transition shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none flex items-center gap-1.5 cursor-pointer"
+                  title="Switch to WhatsApp Dispatch (Fast text-only without CCTV images)"
+                >
+                  <MessageSquare className="w-4 h-4 text-emerald-600" />
+                  <span>Send by WhatsApp</span>
+                </button>
+              ) : <div />}
 
-              <button 
-                type="submit"
-                disabled={sending}
-                className="px-6 py-2 bg-orange-600 hover:bg-orange-700 text-white text-xs font-black uppercase font-mono rounded-lg transition border-2 border-slate-950 shadow-[3px_3px_0px_#000] active:translate-y-[1px] active:shadow-none flex items-center gap-2 disabled:opacity-50 cursor-pointer"
-              >
-                {sending ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Sending Docket...</span>
-                  </>
-                ) : (
-                  <>
-                    <Send className="w-4 h-4" />
-                    <span>Send Email Docket</span>
-                  </>
-                )}
-              </button>
+              <div className="flex items-center gap-2">
+                <button 
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-2 border-2 border-slate-950 text-slate-800 text-xs font-black uppercase font-mono rounded-lg hover:bg-slate-100 transition shadow-[2px_2px_0px_#000] cursor-pointer"
+                >
+                  Close
+                </button>
+
+                <button 
+                  type="submit"
+                  disabled={sending}
+                  className="px-6 py-2 bg-orange-600 hover:bg-orange-700 text-white text-xs font-black uppercase font-mono rounded-lg transition border-2 border-slate-950 shadow-[3px_3px_0px_#000] active:translate-y-[1px] active:shadow-none flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+                >
+                  {sending ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Sending Docket...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Send className="w-4 h-4" />
+                      <span>Send Email Docket</span>
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
 
           </form>
