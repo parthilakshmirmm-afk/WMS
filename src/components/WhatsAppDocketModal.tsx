@@ -16,9 +16,14 @@ import {
   EyeOff,
   Image,
   Smartphone,
-  Plus
+  Plus,
+  Zap,
+  Monitor,
+  Globe,
+  CheckCircle2,
+  Settings
 } from 'lucide-react';
-import { WeighmentTransaction, SystemSettings, Customer, Transporter, Driver, WhatsAppSettings } from '../types';
+import { WeighmentTransaction, SystemSettings, Customer, Transporter, Driver, WhatsAppSettings, WhatsAppDispatchMethod } from '../types';
 import { api } from '../utils/api';
 
 interface WhatsAppDocketModalProps {
@@ -51,8 +56,11 @@ export default function WhatsAppDocketModal({
   // Option: Send by WhatsApp without first and second images (default true as requested)
   const [excludeImages, setExcludeImages] = useState<boolean>(true);
 
-  // WhatsApp System Settings (Default & Optional numbers)
+  // WhatsApp System Settings (Default & Optional numbers, dispatch method)
   const [whatsAppSettings, setWhatsAppSettings] = useState<WhatsAppSettings | null>(null);
+  const [dispatchMode, setDispatchMode] = useState<WhatsAppDispatchMethod>('direct_api');
+  const [directSent, setDirectSent] = useState(false);
+  const [fallbackUrls, setFallbackUrls] = useState<{ whatsappUrl: string; desktopUrl?: string } | null>(null);
 
   // Contact lookups
   const [customers, setCustomers] = useState<Customer[]>(initialCustomers || []);
@@ -60,10 +68,13 @@ export default function WhatsAppDocketModal({
   const [drivers, setDrivers] = useState<Driver[]>(initialDrivers || []);
 
   useEffect(() => {
-    // Fetch WhatsApp Settings for default & optional numbers
+    // Fetch WhatsApp Settings for default & optional numbers and default dispatch method
     api.getWhatsAppSettings().then(cfg => {
       if (cfg) {
         setWhatsAppSettings(cfg);
+        if (cfg.dispatchMethod) {
+          setDispatchMode(cfg.dispatchMethod);
+        }
         // If phone number is not yet set by driver/customer, pre-populate default
         setPhoneNumber(prev => prev || cfg.defaultPhone || '');
       }
@@ -194,51 +205,91 @@ export default function WhatsAppDocketModal({
     }
   };
 
-  const handleSendWhatsApp = async () => {
+  const handleSendWhatsApp = async (overrideMode?: WhatsAppDispatchMethod) => {
     setErrorMsg('');
     setSuccessMsg('');
+    setFallbackUrls(null);
+    setDirectSent(false);
+
+    const mode = overrideMode || dispatchMode;
 
     // Clean phone number (strip spaces, symbols, plus)
     const rawClean = phoneNumber.replace(/[^0-9]/g, '');
 
-    // Allow opening even if phone is blank (opens WhatsApp contact selector), but validate if provided
+    // Auto-prefix Indian country code if standard 10 digit
     let finalPhone = rawClean;
     if (finalPhone && finalPhone.length === 10 && !finalPhone.startsWith('91')) {
-      // Auto-prefix Indian country code if standard 10 digit
       finalPhone = `91${finalPhone}`;
+    }
+
+    if (!finalPhone && mode === 'direct_api') {
+      setErrorMsg('A valid recipient mobile number is required to send directly via WhatsApp API.');
+      return;
     }
 
     setSending(true);
     try {
-      // 1. Audit log dispatch in system backend with excludeImages flag
-      await api.sendTransactionWhatsApp(transaction.id || transaction.transactionNo, {
+      // 1. Dispatch via backend with selected dispatchMethod and excludeImages flag
+      const res = await api.sendTransactionWhatsApp(transaction.id || transaction.transactionNo, {
         phone: finalPhone || undefined,
         recipientName: recipientName || undefined,
         customMessage: customMessage || undefined,
-        excludeImages
+        excludeImages,
+        dispatchMethod: mode
       });
 
-      // 2. Open WhatsApp link
-      const encodedMsg = encodeURIComponent(messageText);
-      const whatsappUrl = finalPhone 
-        ? `https://api.whatsapp.com/send?phone=${finalPhone}&text=${encodedMsg}`
-        : `https://api.whatsapp.com/send?text=${encodedMsg}`;
+      if (mode === 'direct_api') {
+        if (res.directApiSent) {
+          setDirectSent(true);
+          const okMsg = `Weighment certificate docket #${transaction.transactionNo} delivered directly via WhatsApp API to +${finalPhone} in the background! (Zero browser tabs opened)`;
+          setSuccessMsg(okMsg);
+          if (onSuccess) {
+            onSuccess(okMsg);
+          }
+          return;
+        } else {
+          // Direct API credentials not configured yet or returned an error
+          setErrorMsg(res.message || 'Direct WhatsApp API gateway is not yet configured with API credentials.');
+          setFallbackUrls({
+            whatsappUrl: res.whatsappUrl,
+            desktopUrl: res.desktopUrl
+          });
+          return;
+        }
+      }
+
+      if (mode === 'desktop_app') {
+        // Trigger native application protocol directly (no web browser tab)
+        const desktopUrl = res.desktopUrl || `whatsapp://send?phone=${finalPhone}&text=${encodeURIComponent(messageText)}`;
+        window.location.href = desktopUrl;
+        const okMsg = `Launching official WhatsApp Desktop application directly (Bypassing browser login)...`;
+        setSuccessMsg(okMsg);
+        if (onSuccess) {
+          onSuccess(okMsg);
+        }
+        return;
+      }
+
+      // browser_web mode
+      const whatsappUrl = res.whatsappUrl || (finalPhone 
+        ? `https://api.whatsapp.com/send?phone=${finalPhone}&text=${encodeURIComponent(messageText)}`
+        : `https://api.whatsapp.com/send?text=${encodeURIComponent(messageText)}`);
 
       window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
 
-      const okMsg = `WhatsApp docket prepared for ${finalPhone ? `+${finalPhone}` : 'selected recipient'} ${excludeImages ? 'without first & second CCTV images' : 'with CCTV photo links'}.`;
+      const okMsg = `WhatsApp Web opened in new browser tab for +${finalPhone}.`;
       setSuccessMsg(okMsg);
       if (onSuccess) {
         onSuccess(okMsg);
       }
     } catch (err: any) {
-      console.error('Error logging WhatsApp dispatch:', err);
-      // Still open WhatsApp even if background logging fails
+      console.error('Error dispatching WhatsApp docket:', err);
+      setErrorMsg(err.message || 'Failed to dispatch WhatsApp docket.');
       const encodedMsg = encodeURIComponent(messageText);
-      const whatsappUrl = finalPhone 
-        ? `https://api.whatsapp.com/send?phone=${finalPhone}&text=${encodedMsg}`
-        : `https://api.whatsapp.com/send?text=${encodedMsg}`;
-      window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+      setFallbackUrls({
+        whatsappUrl: `https://api.whatsapp.com/send?phone=${finalPhone}&text=${encodedMsg}`,
+        desktopUrl: `whatsapp://send?phone=${finalPhone}&text=${encodedMsg}`
+      });
     } finally {
       setSending(false);
     }
@@ -321,6 +372,68 @@ export default function WhatsAppDocketModal({
             <div className="p-3 bg-emerald-50 border-2 border-emerald-500 rounded-lg text-emerald-800 text-xs font-mono flex items-start gap-2">
               <Check className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
               <span>{successMsg}</span>
+            </div>
+          )}
+
+          {/* Success Banner when Sent Directly via API */}
+          {directSent && (
+            <div className="p-4 bg-emerald-100 border-2 border-emerald-700 rounded-lg text-emerald-950 text-xs font-mono shadow-[3px_3px_0px_#065f46] space-y-2">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
+                <span className="font-black text-sm uppercase tracking-wide">
+                  Sent Directly via WhatsApp API (Zero Browser Tabs Opened)!
+                </span>
+              </div>
+              <p className="text-[11px] text-emerald-900 leading-relaxed">
+                The weighment certificate docket was delivered in the background directly to recipient +{phoneNumber.replace(/[^0-9]/g, '')}. You do not need to keep any browser window or WhatsApp Web tab open.
+              </p>
+              <div className="pt-1 flex items-center justify-end">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="px-4 py-1.5 bg-emerald-800 hover:bg-emerald-900 text-white font-black text-xs uppercase rounded font-mono shadow-sm cursor-pointer"
+                >
+                  Done / Close
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Fallback Action Banner if Direct API is unconfigured */}
+          {fallbackUrls && (
+            <div className="p-4 bg-amber-50 border-2 border-amber-600 rounded-lg text-amber-950 text-xs font-mono shadow-[3px_3px_0px_#b45309] space-y-2.5">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-black uppercase tracking-wider text-xs">Direct API Setup Required For 100% Background Send</div>
+                  <p className="text-[11px] text-amber-900 mt-0.5 leading-relaxed">
+                    To send directly in the background without opening any browser or login, configure your <strong>Meta WhatsApp Cloud API</strong> credentials or <strong>UltraMsg Gateway</strong> in <em>Settings &gt; WhatsApp</em>.
+                  </p>
+                </div>
+              </div>
+              <div className="pt-2 border-t border-amber-300 flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold text-amber-900 mr-1">Immediate Send Options:</span>
+                {fallbackUrls.desktopUrl && (
+                  <button
+                    type="button"
+                    onClick={() => handleSendWhatsApp('desktop_app')}
+                    className="px-3 py-1.5 bg-blue-700 hover:bg-blue-800 text-white rounded font-bold text-[11px] flex items-center gap-1.5 shadow-sm cursor-pointer"
+                  >
+                    <Monitor className="w-3.5 h-3.5" />
+                    <span>Launch WhatsApp Desktop App (No Browser)</span>
+                  </button>
+                )}
+                {fallbackUrls.whatsappUrl && (
+                  <button
+                    type="button"
+                    onClick={() => handleSendWhatsApp('browser_web')}
+                    className="px-3 py-1.5 bg-emerald-700 hover:bg-emerald-800 text-white rounded font-bold text-[11px] flex items-center gap-1.5 shadow-sm cursor-pointer"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Open in WhatsApp Web Browser</span>
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
@@ -471,6 +584,92 @@ export default function WhatsAppDocketModal({
             </label>
           </div>
 
+          {/* Dispatch Method Selection (Direct Background API vs Desktop App vs Browser Web) */}
+          <div className="p-3.5 bg-slate-50 border-2 border-slate-950 rounded-lg shadow-[2px_2px_0px_#000] space-y-2.5">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-mono font-black uppercase tracking-wider text-slate-900 flex items-center gap-1.5">
+                <Zap className="w-4 h-4 text-emerald-600" />
+                <span>How to Dispatch WhatsApp:</span>
+              </label>
+              <span className="text-[10px] font-mono text-slate-500">
+                {dispatchMode === 'direct_api' && 'Zero browser windows • Background API'}
+                {dispatchMode === 'desktop_app' && 'Native desktop app • No browser login'}
+                {dispatchMode === 'browser_web' && 'Browser tab • web.whatsapp.com'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => setDispatchMode('direct_api')}
+                className={`p-2.5 text-left rounded-lg border-2 transition-all cursor-pointer flex flex-col justify-between ${
+                  dispatchMode === 'direct_api'
+                    ? 'bg-emerald-100/90 border-emerald-700 text-emerald-950 shadow-sm ring-2 ring-emerald-500/50'
+                    : 'bg-white border-slate-300 hover:border-slate-600 text-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 font-mono font-black text-xs">
+                    <Zap className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Direct API</span>
+                  </div>
+                  <span className="text-[9px] px-1.5 py-0.5 rounded font-mono font-bold bg-emerald-700 text-white">
+                    NO BROWSER
+                  </span>
+                </div>
+                <p className="text-[10px] font-mono text-slate-600 mt-1 leading-tight">
+                  Background send. Never opens browser or login window.
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDispatchMode('desktop_app')}
+                className={`p-2.5 text-left rounded-lg border-2 transition-all cursor-pointer flex flex-col justify-between ${
+                  dispatchMode === 'desktop_app'
+                    ? 'bg-blue-100/90 border-blue-700 text-blue-950 shadow-sm ring-2 ring-blue-500/50'
+                    : 'bg-white border-slate-300 hover:border-slate-600 text-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 font-mono font-black text-xs">
+                    <Monitor className="w-3.5 h-3.5 text-blue-600" />
+                    <span>Desktop App</span>
+                  </div>
+                  <span className="text-[9px] px-1.5 py-0.5 rounded font-mono font-bold bg-blue-700 text-white">
+                    APP PROTOCOL
+                  </span>
+                </div>
+                <p className="text-[10px] font-mono text-slate-600 mt-1 leading-tight">
+                  Launches installed WhatsApp Desktop on PC via whatsapp://
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDispatchMode('browser_web')}
+                className={`p-2.5 text-left rounded-lg border-2 transition-all cursor-pointer flex flex-col justify-between ${
+                  dispatchMode === 'browser_web'
+                    ? 'bg-amber-100/90 border-amber-700 text-amber-950 shadow-sm ring-2 ring-amber-500/50'
+                    : 'bg-white border-slate-300 hover:border-slate-600 text-slate-700'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 font-mono font-black text-xs">
+                    <Globe className="w-3.5 h-3.5 text-amber-600" />
+                    <span>Browser Web</span>
+                  </div>
+                  <span className="text-[9px] px-1.5 py-0.5 rounded font-mono font-bold bg-amber-700 text-white">
+                    WEB TAB
+                  </span>
+                </div>
+                <p className="text-[10px] font-mono text-slate-600 mt-1 leading-tight">
+                  Opens web.whatsapp.com in new browser window.
+                </p>
+              </button>
+            </div>
+          </div>
+
           {/* Form Inputs */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
@@ -587,14 +786,39 @@ export default function WhatsAppDocketModal({
 
             <button
               type="button"
-              onClick={handleSendWhatsApp}
+              onClick={() => handleSendWhatsApp()}
               disabled={sending}
-              className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white border-2 border-slate-950 text-xs font-black font-mono uppercase rounded-lg shadow-[3px_3px_0px_#000] active:translate-y-[1px] active:shadow-none flex items-center gap-2 cursor-pointer disabled:opacity-50"
+              className={`px-5 py-2 text-white border-2 border-slate-950 text-xs font-black font-mono uppercase rounded-lg shadow-[3px_3px_0px_#000] active:translate-y-[1px] active:shadow-none flex items-center gap-2 cursor-pointer disabled:opacity-50 ${
+                dispatchMode === 'direct_api' 
+                  ? 'bg-emerald-600 hover:bg-emerald-700' 
+                  : dispatchMode === 'desktop_app' 
+                    ? 'bg-blue-600 hover:bg-blue-700' 
+                    : 'bg-emerald-700 hover:bg-emerald-800'
+              }`}
               id="whatsapp-modal-send-btn"
             >
-              <Send className="w-4 h-4" />
-              <span>{sending ? 'Opening...' : 'Send via WhatsApp'}</span>
-              <ExternalLink className="w-3.5 h-3.5" />
+              {sending ? (
+                <>
+                  <Clock className="w-4 h-4 animate-spin" />
+                  <span>{dispatchMode === 'direct_api' ? 'Dispatching...' : 'Opening...'}</span>
+                </>
+              ) : dispatchMode === 'direct_api' ? (
+                <>
+                  <Zap className="w-4 h-4 text-yellow-300" />
+                  <span>Send Directly (No Browser)</span>
+                </>
+              ) : dispatchMode === 'desktop_app' ? (
+                <>
+                  <Monitor className="w-4 h-4" />
+                  <span>Open in Desktop App</span>
+                </>
+              ) : (
+                <>
+                  <Send className="w-4 h-4" />
+                  <span>Send via WhatsApp Web</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </>
+              )}
             </button>
           </div>
         </div>

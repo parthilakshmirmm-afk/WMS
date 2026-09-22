@@ -289,8 +289,12 @@ export interface EmailSettings {
   subjectTemplate?: string;
 }
 
+export type WhatsAppDispatchMethod = 'direct_api' | 'desktop_app' | 'browser_web';
+export type WhatsAppGatewayProvider = 'cloud_api' | 'ultramsg' | 'generic_gateway' | 'custom_webhook';
+
 export interface WhatsAppSettings {
   enabled: boolean;
+  dispatchMethod?: WhatsAppDispatchMethod; // 'direct_api' (Background - no browser) | 'desktop_app' (whatsapp://) | 'browser_web' (api.whatsapp.com)
   defaultPhone: string; // Default WhatsApp mobile number
   optionalPhone?: string; // Optional secondary WhatsApp mobile number
   sendToDriverPhone?: boolean; // Send/suggest to Driver mobile from record
@@ -298,17 +302,32 @@ export interface WhatsAppSettings {
   sendToTransporterPhone?: boolean; // Send/suggest to Transporter mobile
   customMessagePrefix?: string; // Header note or company greeting
   customMessageSuffix?: string; // Footer note or disclaimer
+
+  // Direct API Gateway Configuration (Delivers in background without opening browser/login page)
+  gatewayProvider?: WhatsAppGatewayProvider;
+  cloudApiPhoneNumberId?: string; // Meta WhatsApp Cloud API Phone Number ID
+  cloudApiAccessToken?: string;   // Meta WhatsApp Cloud API Bearer Access Token
+  gatewayApiUrl?: string;         // Gateway API URL (e.g., https://api.ultramsg.com or custom webhook)
+  gatewayApiKey?: string;         // Gateway Secret API Key / Token
+  gatewayInstanceId?: string;     // Gateway Instance ID (for UltraMsg / Green API)
 }
 
 export const DEFAULT_WHATSAPP_SETTINGS: WhatsAppSettings = {
   enabled: true,
+  dispatchMethod: 'direct_api',
+  gatewayProvider: 'cloud_api',
   defaultPhone: '9876543210',
   optionalPhone: '',
   sendToDriverPhone: true,
   sendToCustomerPhone: true,
   sendToTransporterPhone: false,
   customMessagePrefix: '',
-  customMessageSuffix: 'Thank you for your business. Drive safely!'
+  customMessageSuffix: 'Thank you for your business. Drive safely!',
+  cloudApiPhoneNumberId: '',
+  cloudApiAccessToken: '',
+  gatewayApiUrl: '',
+  gatewayApiKey: '',
+  gatewayInstanceId: ''
 };
 
 export interface EmailDispatchLog {

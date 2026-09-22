@@ -232,17 +232,20 @@ export const api = {
   // WhatsApp Configuration & Dispatch (Text-only without First and Second CCTV images)
   getWhatsAppSettings: () => request<any>('/api/whatsapp-settings'),
   saveWhatsAppSettings: (body: any) => request<any>('/api/whatsapp-settings', { method: 'POST', body: JSON.stringify(body) }),
-  testWhatsAppConnection: (body: { testPhone: string; config?: any }) =>
-    request<{ success: boolean; phone: string; message: string; whatsappUrl: string }>('/api/whatsapp/test', { method: 'POST', body: JSON.stringify(body) }),
-  sendTransactionWhatsApp: (transactionId: string, body?: { phone?: string; recipientName?: string; customMessage?: string; excludeImages?: boolean }) =>
+  testWhatsAppConnection: (body: { testPhone: string; config?: any; directApi?: boolean }) =>
+    request<{ success: boolean; phone: string; message: string; directApiSent?: boolean; whatsappUrl: string; desktopUrl?: string; error?: string }>('/api/whatsapp/test', { method: 'POST', body: JSON.stringify(body) }),
+  sendTransactionWhatsApp: (transactionId: string, body?: { phone?: string; recipientName?: string; customMessage?: string; excludeImages?: boolean; dispatchMethod?: 'direct_api' | 'desktop_app' | 'browser_web' }) =>
     request<{
       success: boolean;
+      directApiSent?: boolean;
+      fallbackRequired?: boolean;
       transactionNo: string;
       phone: string;
       recipientName: string;
       message: string;
       whatsappText: string;
       whatsappUrl: string;
+      desktopUrl?: string;
       excludeImages: boolean;
       error?: string;
     }>(

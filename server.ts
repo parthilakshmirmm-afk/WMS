@@ -14,6 +14,7 @@ import {
   resolveDocketRecipients,
   generateDocketWhatsAppText
 } from './server/emailService';
+import { dispatchDirectWhatsAppMessage, sanitizePhoneNumber } from './server/whatsappService';
 
 // Load environment variables from .env file
 dotenv.config();
@@ -1515,10 +1516,10 @@ app.post('/api/whatsapp-settings', express.json(), (req: Request, res: Response)
 });
 
 app.post('/api/whatsapp/test', express.json(), async (req: Request, res: Response) => {
-  const { testPhone, config } = req.body;
+  const { testPhone, config, directApi } = req.body;
   const currentSettings = DB.getWhatsAppSettings();
   const effectiveConfig = { ...currentSettings, ...config };
-  const targetPhone = (testPhone || effectiveConfig.defaultPhone || '').replace(/[^0-9]/g, '');
+  const targetPhone = sanitizePhoneNumber(testPhone || effectiveConfig.defaultPhone || '');
 
   if (!targetPhone) {
     res.status(400).json({ success: false, error: 'A valid mobile number is required for WhatsApp test.' });
@@ -1528,13 +1529,39 @@ app.post('/api/whatsapp/test', express.json(), async (req: Request, res: Respons
   const sys = DB.getSystemSettings();
   const company = sys.companyName || 'DG Weighbridge';
   const testText = `*${company} - WhatsApp Integration Test*\n\n` +
-    `Hello! This is a test notification from your Weighbridge Management System.\n` +
+    `Hello! This is an automated test notification from your Weighbridge Management System.\n` +
     `Default Number: ${effectiveConfig.defaultPhone}\n` +
     (effectiveConfig.optionalPhone ? `Secondary Number: ${effectiveConfig.optionalPhone}\n` : '') +
+    `Dispatch Method: ${effectiveConfig.dispatchMethod === 'direct_api' ? 'Direct API (Background)' : effectiveConfig.dispatchMethod === 'desktop_app' ? 'Desktop App' : 'Browser Web'}\n` +
     `Timestamp: ${new Date().toLocaleString()}\n\n` +
-    `_WhatsApp notifications are properly configured and operational._`;
+    `_WhatsApp notifications are verified and operational._`;
+
+  // If Direct API is requested or configured
+  const shouldTryDirectApi = directApi !== undefined ? Boolean(directApi) : (effectiveConfig.dispatchMethod === 'direct_api');
+
+  if (shouldTryDirectApi) {
+    const apiResult = await dispatchDirectWhatsAppMessage({
+      phone: targetPhone,
+      text: testText,
+      config: effectiveConfig
+    });
+
+    DB.logAction(
+      (req.headers['x-user-name'] as string) || 'Admin',
+      'Admin',
+      'Test WhatsApp Direct API',
+      'Settings',
+      apiResult.directApiSent
+        ? `Delivered test WhatsApp directly via API to ${targetPhone} in background.`
+        : `WhatsApp Direct API test attempted for ${targetPhone}: ${apiResult.message}`
+    );
+
+    res.json(apiResult);
+    return;
+  }
 
   const whatsappUrl = `https://api.whatsapp.com/send?phone=${targetPhone}&text=${encodeURIComponent(testText)}`;
+  const desktopUrl = `whatsapp://send?phone=${targetPhone}&text=${encodeURIComponent(testText)}`;
   
   DB.logAction(
     (req.headers['x-user-name'] as string) || 'Admin',
@@ -1546,14 +1573,16 @@ app.post('/api/whatsapp/test', express.json(), async (req: Request, res: Respons
 
   res.json({
     success: true,
+    directApiSent: false,
     phone: targetPhone,
-    message: `WhatsApp test link generated for ${targetPhone}.`,
+    message: `WhatsApp test link generated for +${targetPhone}.`,
     whatsappUrl,
+    desktopUrl,
     testText
   });
 });
 
-// WhatsApp Docket Dispatch (Supports Exclude First & Second CCTV Images)
+// WhatsApp Docket Dispatch (Supports Direct Background API + Exclude First & Second CCTV Images)
 app.post('/api/transactions/:id/send-whatsapp', express.json(), async (req: Request, res: Response) => {
   const rawId = req.params.id;
   const decodedId = decodeURIComponent(rawId || '').trim();
@@ -1566,8 +1595,8 @@ app.post('/api/transactions/:id/send-whatsapp', express.json(), async (req: Requ
   }
 
   const whatsappConfig = DB.getWhatsAppSettings();
-  const { phone, recipientName, customMessage, excludeImages = true } = req.body;
-  const cleanPhone = (phone || whatsappConfig.defaultPhone || '').replace(/[^0-9]/g, '');
+  const { phone, recipientName, customMessage, excludeImages = true, dispatchMethod: requestedMethod } = req.body;
+  const cleanPhone = sanitizePhoneNumber(phone || whatsappConfig.defaultPhone || '');
 
   if (!cleanPhone) {
     res.status(400).json({ success: false, error: 'No recipient mobile number provided and default WhatsApp number is empty in settings.' });
@@ -1602,15 +1631,83 @@ app.post('/api/transactions/:id/send-whatsapp', express.json(), async (req: Requ
       }
     }
 
+    const effectiveMethod = requestedMethod || whatsappConfig.dispatchMethod || 'direct_api';
     const whatsappUrl = `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(formattedText)}`;
+    const desktopUrl = `whatsapp://send?phone=${cleanPhone}&text=${encodeURIComponent(formattedText)}`;
 
-    // Log the WhatsApp dispatch in audit trail
+    // If Direct API mode requested: deliver directly in background without opening browser
+    if (effectiveMethod === 'direct_api') {
+      const apiResult = await dispatchDirectWhatsAppMessage({
+        phone: cleanPhone,
+        text: formattedText,
+        config: whatsappConfig,
+        tx
+      });
+
+      if (apiResult.directApiSent) {
+        DB.logAction(
+          operatorName,
+          operatorRole,
+          'WhatsApp Docket Dispatched (Direct API)',
+          'Weighment',
+          `Weighment Certificate Docket #${tx.transactionNo} (${tx.vehicleNumber}) sent directly via WhatsApp API in background to +${cleanPhone} without opening browser (${excludeImages ? 'without 1st & 2nd CCTV images' : 'with CCTV photo links'}).`,
+          {
+            endpoint: `/api/transactions/${encodeURIComponent(decodedId)}/send-whatsapp`,
+            status: 'success'
+          }
+        );
+
+        res.json({
+          success: true,
+          directApiSent: true,
+          transactionNo: tx.transactionNo,
+          phone: cleanPhone,
+          recipientName: recipientName || 'Direct Recipient',
+          message: `Docket sent directly via WhatsApp API in background to +${cleanPhone}. No browser window was opened!`,
+          whatsappText: formattedText,
+          whatsappUrl,
+          desktopUrl,
+          excludeImages: Boolean(excludeImages)
+        });
+        return;
+      } else {
+        // Direct API not configured or returned error
+        DB.logAction(
+          operatorName,
+          operatorRole,
+          'WhatsApp Docket Direct API Attempt',
+          'Weighment',
+          `Direct WhatsApp API dispatch for Docket #${tx.transactionNo} to +${cleanPhone}: ${apiResult.message}`,
+          {
+            endpoint: `/api/transactions/${encodeURIComponent(decodedId)}/send-whatsapp`,
+            status: 'failed'
+          }
+        );
+
+        res.json({
+          success: true,
+          directApiSent: false,
+          fallbackRequired: true,
+          transactionNo: tx.transactionNo,
+          phone: cleanPhone,
+          recipientName: recipientName || 'Direct Recipient',
+          message: apiResult.message,
+          whatsappText: formattedText,
+          whatsappUrl,
+          desktopUrl,
+          excludeImages: Boolean(excludeImages)
+        });
+        return;
+      }
+    }
+
+    // Otherwise log standard URL generation
     DB.logAction(
       operatorName,
       operatorRole,
-      'WhatsApp Docket Dispatched',
+      'WhatsApp Docket Prepared',
       'Weighment',
-      `Weighment Certificate Docket #${tx.transactionNo} (${tx.vehicleNumber}) dispatched via WhatsApp to ${cleanPhone} (${excludeImages ? 'Fast text-only mode without first & second CCTV images' : 'With CCTV image references'}).`,
+      `Weighment Certificate Docket #${tx.transactionNo} (${tx.vehicleNumber}) prepared for WhatsApp to +${cleanPhone} (${excludeImages ? 'Fast text-only mode without first & second CCTV images' : 'With CCTV image references'}).`,
       {
         endpoint: `/api/transactions/${encodeURIComponent(decodedId)}/send-whatsapp`,
         status: 'success'
@@ -1619,14 +1716,16 @@ app.post('/api/transactions/:id/send-whatsapp', express.json(), async (req: Requ
 
     res.json({
       success: true,
+      directApiSent: false,
       transactionNo: tx.transactionNo,
       phone: cleanPhone,
       recipientName: recipientName || 'Direct Recipient',
       message: excludeImages 
-        ? 'WhatsApp docket generated successfully (without first and second CCTV images).'
-        : 'WhatsApp docket generated successfully with image attachments.',
+        ? 'WhatsApp docket prepared (without first and second CCTV images).'
+        : 'WhatsApp docket prepared with image attachments.',
       whatsappText: formattedText,
       whatsappUrl,
+      desktopUrl,
       excludeImages: Boolean(excludeImages)
     });
   } catch (err: any) {
