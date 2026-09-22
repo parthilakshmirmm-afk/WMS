@@ -1500,7 +1500,60 @@ app.post('/api/transactions/:id/send-email', express.json(), async (req: Request
   }
 });
 
-// WhatsApp Docket Dispatch (Text-only without First & Second CCTV Images)
+// ==========================================
+// 9C. WHATSAPP NOTIFICATIONS & CONFIGURATION API
+// ==========================================
+app.get('/api/whatsapp-settings', (req: Request, res: Response) => {
+  res.json(DB.getWhatsAppSettings());
+});
+
+app.post('/api/whatsapp-settings', express.json(), (req: Request, res: Response) => {
+  const settings = req.body;
+  DB.saveWhatsAppSettings(settings);
+  logSystemAction(req, 'Update WhatsApp Settings', 'Settings', `Updated WhatsApp Settings: Enabled=${settings.enabled}, Default=${settings.defaultPhone}, Optional=${settings.optionalPhone || 'None'}`);
+  res.json(DB.getWhatsAppSettings());
+});
+
+app.post('/api/whatsapp/test', express.json(), async (req: Request, res: Response) => {
+  const { testPhone, config } = req.body;
+  const currentSettings = DB.getWhatsAppSettings();
+  const effectiveConfig = { ...currentSettings, ...config };
+  const targetPhone = (testPhone || effectiveConfig.defaultPhone || '').replace(/[^0-9]/g, '');
+
+  if (!targetPhone) {
+    res.status(400).json({ success: false, error: 'A valid mobile number is required for WhatsApp test.' });
+    return;
+  }
+
+  const sys = DB.getSystemSettings();
+  const company = sys.companyName || 'DG Weighbridge';
+  const testText = `*${company} - WhatsApp Integration Test*\n\n` +
+    `Hello! This is a test notification from your Weighbridge Management System.\n` +
+    `Default Number: ${effectiveConfig.defaultPhone}\n` +
+    (effectiveConfig.optionalPhone ? `Secondary Number: ${effectiveConfig.optionalPhone}\n` : '') +
+    `Timestamp: ${new Date().toLocaleString()}\n\n` +
+    `_WhatsApp notifications are properly configured and operational._`;
+
+  const whatsappUrl = `https://api.whatsapp.com/send?phone=${targetPhone}&text=${encodeURIComponent(testText)}`;
+  
+  DB.logAction(
+    (req.headers['x-user-name'] as string) || 'Admin',
+    'Admin',
+    'Test WhatsApp Connection',
+    'Settings',
+    `Verified WhatsApp configuration test for phone: ${targetPhone}`
+  );
+
+  res.json({
+    success: true,
+    phone: targetPhone,
+    message: `WhatsApp test link generated for ${targetPhone}.`,
+    whatsappUrl,
+    testText
+  });
+});
+
+// WhatsApp Docket Dispatch (Supports Exclude First & Second CCTV Images)
 app.post('/api/transactions/:id/send-whatsapp', express.json(), async (req: Request, res: Response) => {
   const rawId = req.params.id;
   const decodedId = decodeURIComponent(rawId || '').trim();
@@ -1512,13 +1565,43 @@ app.post('/api/transactions/:id/send-whatsapp', express.json(), async (req: Requ
     return;
   }
 
-  const { phone, recipientName, customMessage } = req.body;
+  const whatsappConfig = DB.getWhatsAppSettings();
+  const { phone, recipientName, customMessage, excludeImages = true } = req.body;
+  const cleanPhone = (phone || whatsappConfig.defaultPhone || '').replace(/[^0-9]/g, '');
+
+  if (!cleanPhone) {
+    res.status(400).json({ success: false, error: 'No recipient mobile number provided and default WhatsApp number is empty in settings.' });
+    return;
+  }
+
   const operatorName = (req.headers['x-user-name'] as string) || tx.operatorName || 'Operator';
   const operatorRole = (req.headers['x-user-role'] as string) || 'Operator';
 
   try {
-    const formattedText = generateDocketWhatsAppText(tx, customMessage);
-    const cleanPhone = (phone || '').replace(/[^0-9]/g, '');
+    let formattedText = generateDocketWhatsAppText(tx, customMessage);
+
+    if (whatsappConfig.customMessagePrefix) {
+      formattedText = `${whatsappConfig.customMessagePrefix.trim()}\n\n${formattedText}`;
+    }
+    if (whatsappConfig.customMessageSuffix) {
+      formattedText = `${formattedText}\n\n${whatsappConfig.customMessageSuffix.trim()}`;
+    }
+
+    // Explicit Option: When excludeImages is false, optionally append CCTV snapshot links
+    if (!excludeImages) {
+      const hostUrl = `${req.protocol}://${req.get('host')}`;
+      const imgNotes: string[] = [];
+      if (tx.entryImagePath) {
+        imgNotes.push(`📸 *First Weight Photo:* ${tx.entryImagePath.startsWith('http') ? tx.entryImagePath : `${hostUrl}${tx.entryImagePath}`}`);
+      }
+      if (tx.exitImagePath) {
+        imgNotes.push(`📸 *Second Weight Photo:* ${tx.exitImagePath.startsWith('http') ? tx.exitImagePath : `${hostUrl}${tx.exitImagePath}`}`);
+      }
+      if (imgNotes.length > 0) {
+        formattedText += `\n\n${imgNotes.join('\n')}`;
+      }
+    }
+
     const whatsappUrl = `https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(formattedText)}`;
 
     // Log the WhatsApp dispatch in audit trail
@@ -1527,7 +1610,7 @@ app.post('/api/transactions/:id/send-whatsapp', express.json(), async (req: Requ
       operatorRole,
       'WhatsApp Docket Dispatched',
       'Weighment',
-      `Weighment Certificate Docket #${tx.transactionNo} (${tx.vehicleNumber}) dispatched via WhatsApp to ${phone || 'Direct Recipient'} (Fast text-only mode without first & second CCTV images).`,
+      `Weighment Certificate Docket #${tx.transactionNo} (${tx.vehicleNumber}) dispatched via WhatsApp to ${cleanPhone} (${excludeImages ? 'Fast text-only mode without first & second CCTV images' : 'With CCTV image references'}).`,
       {
         endpoint: `/api/transactions/${encodeURIComponent(decodedId)}/send-whatsapp`,
         status: 'success'
@@ -1539,10 +1622,12 @@ app.post('/api/transactions/:id/send-whatsapp', express.json(), async (req: Requ
       transactionNo: tx.transactionNo,
       phone: cleanPhone,
       recipientName: recipientName || 'Direct Recipient',
-      message: 'WhatsApp docket generated successfully (without CCTV images).',
+      message: excludeImages 
+        ? 'WhatsApp docket generated successfully (without first and second CCTV images).'
+        : 'WhatsApp docket generated successfully with image attachments.',
       whatsappText: formattedText,
       whatsappUrl,
-      excludeImages: true
+      excludeImages: Boolean(excludeImages)
     });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });

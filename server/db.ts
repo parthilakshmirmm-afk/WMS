@@ -4,7 +4,8 @@ import crypto from 'crypto';
 import { 
   User, Role, Vehicle, Customer, Material, Transporter, Driver, Source, Destination,
   WeighmentTransaction, WeighingControllerSettings, SystemSettings, AuditLog,
-  CameraConfig, CCTVSettings, DEFAULT_WEIGHING_PROCESSES, EmailDispatchLog, DEFAULT_EMAIL_SETTINGS
+  CameraConfig, CCTVSettings, DEFAULT_WEIGHING_PROCESSES, EmailDispatchLog, DEFAULT_EMAIL_SETTINGS,
+  WhatsAppSettings, DEFAULT_WHATSAPP_SETTINGS
 } from '../src/types';
 
 const DATA_DIR = path.join(process.cwd(), 'data');
@@ -245,7 +246,8 @@ const DEFAULT_STATE: DBState = {
       signatureTitles: ['Weighbridge Operator', 'Driver Signature', 'Security / Gate Clearance']
     },
     weighingProcesses: DEFAULT_WEIGHING_PROCESSES,
-    emailSettings: DEFAULT_EMAIL_SETTINGS
+    emailSettings: DEFAULT_EMAIL_SETTINGS,
+    whatsappSettings: DEFAULT_WHATSAPP_SETTINGS
   },
   cctv_settings: {
     enabled: true,
@@ -290,29 +292,83 @@ const DEFAULT_STATE: DBState = {
 };
 
 const JSON_DB_PATH = path.join(DATA_DIR, 'weighbridge_db.json');
+const BACKUP_DB_PATH = path.join(DATA_DIR, 'weighbridge_db.json.bak');
 
-// Load stored state from JSON if available, otherwise use DEFAULT_STATE
+// Atomic write helper with backup snapshot to guarantee zero file corruption
+function writeJsonAtomic(filePath: string, data: any) {
+  const jsonString = JSON.stringify(data, null, 2);
+  const tempPath = `${filePath}.${Date.now()}.${Math.random().toString(36).slice(2, 7)}.tmp`;
+  try {
+    fs.writeFileSync(tempPath, jsonString, 'utf8');
+    fs.renameSync(tempPath, filePath);
+    // Maintain secondary backup snapshot
+    try {
+      fs.writeFileSync(BACKUP_DB_PATH, jsonString, 'utf8');
+    } catch {
+      // Non-critical
+    }
+  } catch (err) {
+    console.error(`[DB ENGINE] Atomic write failed for ${filePath}, attempting direct write:`, err);
+    try { if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath); } catch {}
+    fs.writeFileSync(filePath, jsonString, 'utf8');
+  }
+}
+
+// Load stored state from JSON if available, otherwise check backup, otherwise use DEFAULT_STATE
 function loadInitialState(): DBState {
+  let raw: string | null = null;
+  let sourcePath = JSON_DB_PATH;
+
   try {
     if (fs.existsSync(JSON_DB_PATH)) {
-      const raw = fs.readFileSync(JSON_DB_PATH, 'utf8');
+      const content = fs.readFileSync(JSON_DB_PATH, 'utf8').trim();
+      if (content.length > 5) {
+        raw = content;
+      }
+    }
+    if (!raw && fs.existsSync(BACKUP_DB_PATH)) {
+      const backupContent = fs.readFileSync(BACKUP_DB_PATH, 'utf8').trim();
+      if (backupContent.length > 5) {
+        console.log(`[DB ENGINE] Primary database missing/empty, restored from backup: ${BACKUP_DB_PATH}`);
+        raw = backupContent;
+        sourcePath = BACKUP_DB_PATH;
+      }
+    }
+  } catch (err) {
+    console.warn('[DB ENGINE] Error reading database file:', err);
+  }
+
+  if (raw) {
+    try {
       const parsed = JSON.parse(raw);
-      console.log(`[DB ENGINE] Loaded existing persistent data from: ${JSON_DB_PATH}`);
+      console.log(`[DB ENGINE] Loaded existing persistent data from: ${sourcePath} (${parsed.weighment_transactions?.length || 0} transactions)`);
       return {
         ...DEFAULT_STATE,
         ...parsed,
-        customers: (parsed.customers && parsed.customers.length > 0)
+        // Preserve arrays as-is if present in parsed file, even if empty! Only fallback if completely undefined
+        roles: Array.isArray(parsed.roles) && parsed.roles.length > 0 ? parsed.roles : DEFAULT_STATE.roles,
+        users: Array.isArray(parsed.users) && parsed.users.length > 0 ? parsed.users : DEFAULT_STATE.users,
+        vehicles: Array.isArray(parsed.vehicles) ? parsed.vehicles : DEFAULT_STATE.vehicles,
+        customers: Array.isArray(parsed.customers) 
           ? parsed.customers.map((c: any) => ({ ...c, companyType: c.companyType || 'Customer' }))
           : DEFAULT_STATE.customers,
-        sources: (parsed.sources && parsed.sources.length > 0) ? parsed.sources : DEFAULT_STATE.sources,
-        destinations: (parsed.destinations && parsed.destinations.length > 0) ? parsed.destinations : DEFAULT_STATE.destinations,
-        email_logs: (parsed.email_logs && parsed.email_logs.length > 0) ? parsed.email_logs : [],
+        materials: Array.isArray(parsed.materials) ? parsed.materials : DEFAULT_STATE.materials,
+        transporters: Array.isArray(parsed.transporters) ? parsed.transporters : DEFAULT_STATE.transporters,
+        drivers: Array.isArray(parsed.drivers) ? parsed.drivers : DEFAULT_STATE.drivers,
+        sources: Array.isArray(parsed.sources) ? parsed.sources : DEFAULT_STATE.sources,
+        destinations: Array.isArray(parsed.destinations) ? parsed.destinations : DEFAULT_STATE.destinations,
+        weighment_transactions: Array.isArray(parsed.weighment_transactions) ? parsed.weighment_transactions : DEFAULT_STATE.weighment_transactions,
+        email_logs: Array.isArray(parsed.email_logs) ? parsed.email_logs : [],
         system_settings: {
           ...DEFAULT_STATE.system_settings,
           ...(parsed.system_settings || {}),
           emailSettings: {
             ...DEFAULT_EMAIL_SETTINGS,
             ...(parsed.system_settings?.emailSettings || {})
+          },
+          whatsappSettings: {
+            ...DEFAULT_WHATSAPP_SETTINGS,
+            ...(parsed.system_settings?.whatsappSettings || {})
           },
           weighingProcesses: (parsed.system_settings?.weighingProcesses && parsed.system_settings.weighingProcesses.length > 0) 
             ? parsed.system_settings.weighingProcesses 
@@ -335,33 +391,70 @@ function loadInitialState(): DBState {
           }
         }
       };
+    } catch (parseErr) {
+      console.error('[DB ENGINE] Corrupted JSON database, fallback check:', parseErr);
+      if (sourcePath !== BACKUP_DB_PATH && fs.existsSync(BACKUP_DB_PATH)) {
+        try {
+          const backupRaw = fs.readFileSync(BACKUP_DB_PATH, 'utf8');
+          const backupParsed = JSON.parse(backupRaw);
+          console.log('[DB ENGINE] Successfully restored from backup after primary parse error.');
+          return {
+            ...DEFAULT_STATE,
+            ...backupParsed
+          };
+        } catch {
+          // Fall through to default
+        }
+      }
     }
-  } catch (err) {
-    console.warn('[DB ENGINE] Could not load JSON data, initializing with defaults:', err);
   }
+
+  console.log('[DB ENGINE] Initializing with default database state.');
   return JSON.parse(JSON.stringify(DEFAULT_STATE));
 }
 
 // In-Memory state mirroring SQL tables and persistent JSON store
 let cachedState: DBState = loadInitialState();
 
-// Save state to JSON file asynchronously to guarantee zero data loss
+// Synchronous and atomic state persistence helper
+export function persistJsonSync() {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  try {
+    writeJsonAtomic(JSON_DB_PATH, cachedState);
+  } catch (err) {
+    console.error('[DB ENGINE] Failed to synchronously write persistent JSON file:', err);
+  }
+}
+
+// Save state to JSON file with short debounce for rapid bursts
 let saveTimer: NodeJS.Timeout | null = null;
 function persistJsonDebounced() {
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    try {
-      fs.writeFileSync(JSON_DB_PATH, JSON.stringify(cachedState, null, 2), 'utf8');
-    } catch (err) {
-      console.error('[DB ENGINE] Failed to write persistent JSON file:', err);
-    }
-  }, 100);
+    persistJsonSync();
+  }, 50);
 }
 
-// Initial write to guarantee file exists on disk
+// Ensure persistent file and backup exist on disk immediately
 if (!fs.existsSync(JSON_DB_PATH)) {
-  persistJsonDebounced();
+  persistJsonSync();
 }
+
+// Guarantee immediate flush on application termination/restart
+process.on('SIGINT', () => {
+  persistJsonSync();
+  process.exit(0);
+});
+process.on('SIGTERM', () => {
+  persistJsonSync();
+  process.exit(0);
+});
+process.on('beforeExit', () => {
+  persistJsonSync();
+});
 
 // SQL persistence engine config
 let isMySQL = false;
@@ -620,9 +713,16 @@ export class DB {
         showTransporter INT,
         showCctv INT,
         accentColor VARCHAR(50),
+        logoUrl TEXT,
+        showLogo INT,
+        logoPosition VARCHAR(50),
+        logoHeight INT,
+        showLogoOnThermal INT,
         udfConfigs TEXT,
         printFormat TEXT,
-        weighingProcesses TEXT
+        weighingProcesses TEXT,
+        emailSettings TEXT,
+        whatsappSettings TEXT
       )`,
       `CREATE TABLE IF NOT EXISTS audit_logs (
         id VARCHAR(50) PRIMARY KEY,
@@ -789,9 +889,16 @@ export class DB {
           showTransporter INTEGER,
           showCctv INTEGER,
           accentColor TEXT,
+          logoUrl TEXT,
+          showLogo INTEGER,
+          logoPosition TEXT,
+          logoHeight INTEGER,
+          showLogoOnThermal INTEGER,
           udfConfigs TEXT,
           printFormat TEXT,
-          weighingProcesses TEXT
+          weighingProcesses TEXT,
+          emailSettings TEXT,
+          whatsappSettings TEXT
         )`);
         sqliteDB?.run(`CREATE TABLE IF NOT EXISTS audit_logs (
           id TEXT PRIMARY KEY,
@@ -859,6 +966,36 @@ export class DB {
     } catch (err) {
       // Already exists
     }
+
+    try {
+      await this.run(`ALTER TABLE system_settings ADD COLUMN emailSettings TEXT NULL`);
+      console.log(`[Migration] Column "emailSettings" added to system_settings.`);
+    } catch (err) {
+      // Already exists
+    }
+
+    try {
+      await this.run(`ALTER TABLE system_settings ADD COLUMN whatsappSettings TEXT NULL`);
+      console.log(`[Migration] Column "whatsappSettings" added to system_settings.`);
+    } catch (err) {
+      // Already exists
+    }
+
+    try {
+      await this.run(`ALTER TABLE system_settings ADD COLUMN logoUrl TEXT NULL`);
+    } catch (err) {}
+    try {
+      await this.run(`ALTER TABLE system_settings ADD COLUMN showLogo INT NULL`);
+    } catch (err) {}
+    try {
+      await this.run(`ALTER TABLE system_settings ADD COLUMN logoPosition VARCHAR(50) NULL`);
+    } catch (err) {}
+    try {
+      await this.run(`ALTER TABLE system_settings ADD COLUMN logoHeight INT NULL`);
+    } catch (err) {}
+    try {
+      await this.run(`ALTER TABLE system_settings ADD COLUMN showLogoOnThermal INT NULL`);
+    } catch (err) {}
 
     try {
       if (isMySQL) {
@@ -1005,21 +1142,32 @@ export class DB {
         cachedState.weighing_controller_settings = rows[0] || DEFAULT_STATE.weighing_controller_settings;
         break;
       case 'system_settings':
-        const sys = rows[0] || DEFAULT_STATE.system_settings;
-        cachedState.system_settings = {
-          companyName: sys.companyName,
-          weighbridgeName: sys.weighbridgeName,
-          ticketTitle: sys.ticketTitle,
-          ticketFooter: sys.ticketFooter,
-          showRfid: sys.showRfid === 1,
-          showDriver: sys.showDriver === 1,
-          showTransporter: sys.showTransporter === 1,
-          showCctv: sys.showCctv === 1,
-          accentColor: sys.accentColor || 'orange',
-          udfConfigs: sys.udfConfigs ? JSON.parse(sys.udfConfigs) : DEFAULT_STATE.system_settings.udfConfigs,
-          printFormat: sys.printFormat ? JSON.parse(sys.printFormat) : DEFAULT_STATE.system_settings.printFormat,
-          weighingProcesses: sys.weighingProcesses ? JSON.parse(sys.weighingProcesses) : DEFAULT_STATE.system_settings.weighingProcesses
-        };
+        const sys = rows[0];
+        if (sys) {
+          cachedState.system_settings = {
+            ...DEFAULT_STATE.system_settings,
+            ...cachedState.system_settings,
+            companyName: sys.companyName || cachedState.system_settings.companyName,
+            weighbridgeName: sys.weighbridgeName || cachedState.system_settings.weighbridgeName,
+            ticketTitle: sys.ticketTitle || cachedState.system_settings.ticketTitle,
+            ticketFooter: sys.ticketFooter || cachedState.system_settings.ticketFooter,
+            showRfid: sys.showRfid !== undefined ? sys.showRfid === 1 : cachedState.system_settings.showRfid,
+            showDriver: sys.showDriver !== undefined ? sys.showDriver === 1 : cachedState.system_settings.showDriver,
+            showTransporter: sys.showTransporter !== undefined ? sys.showTransporter === 1 : cachedState.system_settings.showTransporter,
+            showCctv: sys.showCctv !== undefined ? sys.showCctv === 1 : cachedState.system_settings.showCctv,
+            accentColor: sys.accentColor || cachedState.system_settings.accentColor,
+            logoUrl: sys.logoUrl || cachedState.system_settings.logoUrl,
+            showLogo: sys.showLogo !== undefined ? sys.showLogo === 1 : cachedState.system_settings.showLogo,
+            logoPosition: sys.logoPosition || cachedState.system_settings.logoPosition,
+            logoHeight: sys.logoHeight || cachedState.system_settings.logoHeight,
+            showLogoOnThermal: sys.showLogoOnThermal !== undefined ? sys.showLogoOnThermal === 1 : cachedState.system_settings.showLogoOnThermal,
+            udfConfigs: sys.udfConfigs ? JSON.parse(sys.udfConfigs) : cachedState.system_settings.udfConfigs,
+            printFormat: sys.printFormat ? JSON.parse(sys.printFormat) : cachedState.system_settings.printFormat,
+            weighingProcesses: sys.weighingProcesses ? JSON.parse(sys.weighingProcesses) : cachedState.system_settings.weighingProcesses,
+            emailSettings: sys.emailSettings ? JSON.parse(sys.emailSettings) : (cachedState.system_settings.emailSettings || DEFAULT_EMAIL_SETTINGS),
+            whatsappSettings: sys.whatsappSettings ? JSON.parse(sys.whatsappSettings) : (cachedState.system_settings.whatsappSettings || DEFAULT_WHATSAPP_SETTINGS)
+          };
+        }
         break;
       case 'audit_logs':
         cachedState.audit_logs = rows;
@@ -1028,60 +1176,70 @@ export class DB {
     persistJsonDebounced();
   }
 
-  // Seeding master default entries to SQL database
+  // Seeding master entries to SQL database from current memory cache
   private static async seedTable(table: string) {
     if (table === 'roles') {
-      for (const item of DEFAULT_STATE.roles) {
+      const items = (cachedState.roles && cachedState.roles.length > 0) ? cachedState.roles : DEFAULT_STATE.roles;
+      for (const item of items) {
         await this.run(`INSERT INTO roles (id, name, description, privileges) VALUES (?, ?, ?, ?)`, 
           [item.id, item.name, item.description, JSON.stringify(item.privileges)]);
       }
     } else if (table === 'users') {
-      for (const item of DEFAULT_STATE.users) {
+      const items = (cachedState.users && cachedState.users.length > 0) ? cachedState.users : DEFAULT_STATE.users;
+      for (const item of items) {
         await this.run(`INSERT INTO users (id, username, roleId, status, createdAt, passwordHash) VALUES (?, ?, ?, ?, ?, ?)`, 
           [item.id, item.username, item.roleId, item.status, item.createdAt, item.passwordHash]);
       }
     } else if (table === 'vehicles') {
-      for (const item of DEFAULT_STATE.vehicles) {
+      const items = (cachedState.vehicles && cachedState.vehicles.length > 0) ? cachedState.vehicles : DEFAULT_STATE.vehicles;
+      for (const item of items) {
         await this.run(`INSERT INTO vehicles (id, vehicleNumber, rfidTag, vehicleType, tareWeight, defaultCustomerId, defaultMaterialId, defaultTransporterId, defaultDriverId, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
           [item.id, item.vehicleNumber, item.rfidTag, item.vehicleType, item.tareWeight, item.defaultCustomerId || null, item.defaultMaterialId || null, item.defaultTransporterId || null, item.defaultDriverId || null, item.status]);
       }
     } else if (table === 'customers') {
-      for (const item of DEFAULT_STATE.customers) {
+      const items = (cachedState.customers && cachedState.customers.length > 0) ? cachedState.customers : DEFAULT_STATE.customers;
+      for (const item of items) {
         await this.run(`INSERT INTO customers (id, customerCode, customerName, companyType, address, contactPerson, phone, email, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
           [item.id, item.customerCode, item.customerName, item.companyType || 'Customer', item.address, item.contactPerson, item.phone, item.email, item.status]);
       }
     } else if (table === 'materials') {
-      for (const item of DEFAULT_STATE.materials) {
+      const items = (cachedState.materials && cachedState.materials.length > 0) ? cachedState.materials : DEFAULT_STATE.materials;
+      for (const item of items) {
         await this.run(`INSERT INTO materials (id, materialCode, materialName, unit, description, status) VALUES (?, ?, ?, ?, ?, ?)`, 
           [item.id, item.materialCode, item.materialName, item.unit, item.description, item.status]);
       }
     } else if (table === 'transporters') {
-      for (const item of DEFAULT_STATE.transporters) {
+      const items = (cachedState.transporters && cachedState.transporters.length > 0) ? cachedState.transporters : DEFAULT_STATE.transporters;
+      for (const item of items) {
         await this.run(`INSERT INTO transporters (id, transporterCode, transporterName, phone, email, status) VALUES (?, ?, ?, ?, ?, ?)`, 
           [item.id, item.transporterCode, item.transporterName, item.phone, item.email, item.status]);
       }
     } else if (table === 'drivers') {
-      for (const item of DEFAULT_STATE.drivers) {
+      const items = (cachedState.drivers && cachedState.drivers.length > 0) ? cachedState.drivers : DEFAULT_STATE.drivers;
+      for (const item of items) {
         await this.run(`INSERT INTO drivers (id, driverName, mobileNumber, licenseNumber, transporterName, status) VALUES (?, ?, ?, ?, ?, ?)`, 
           [item.id, item.driverName, item.mobileNumber, item.licenseNumber, item.transporterName, item.status]);
       }
     } else if (table === 'sources') {
-      for (const item of DEFAULT_STATE.sources) {
+      const items = (cachedState.sources && cachedState.sources.length > 0) ? cachedState.sources : DEFAULT_STATE.sources;
+      for (const item of items) {
         await this.run(`INSERT INTO sources (id, sourceCode, sourceName, location, contactPerson, phone, status) VALUES (?, ?, ?, ?, ?, ?, ?)`, 
           [item.id, item.sourceCode, item.sourceName, item.location || null, item.contactPerson || null, item.phone || null, item.status]);
       }
     } else if (table === 'destinations') {
-      for (const item of DEFAULT_STATE.destinations) {
+      const items = (cachedState.destinations && cachedState.destinations.length > 0) ? cachedState.destinations : DEFAULT_STATE.destinations;
+      for (const item of items) {
         await this.run(`INSERT INTO destinations (id, destinationCode, destinationName, location, contactPerson, phone, status) VALUES (?, ?, ?, ?, ?, ?, ?)`, 
           [item.id, item.destinationCode, item.destinationName, item.location || null, item.contactPerson || null, item.phone || null, item.status]);
       }
     } else if (table === 'weighment_transactions') {
-      for (const item of DEFAULT_STATE.weighment_transactions) {
+      const items = (cachedState.weighment_transactions && cachedState.weighment_transactions.length > 0) ? cachedState.weighment_transactions : DEFAULT_STATE.weighment_transactions;
+      for (const item of items) {
         await this.run(`INSERT INTO weighment_transactions (id, transactionNo, vehicleNumber, rfidTag, customerName, materialName, transporterName, driverName, processType, weighingProcess, firstWeight, secondWeight, netWeight, firstWeightTime, secondWeightTime, status, operatorName, remarks, entryImagePath, exitImagePath, isCancelled, cancelReason, source, destination, udf1, udf2, udf3, udf4, udf5, udf6, udf7) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
           [item.id, item.transactionNo, item.vehicleNumber, item.rfidTag || null, item.customerName, item.materialName, item.transporterName, item.driverName, item.processType, item.weighingProcess || item.processType || 'Standard', item.firstWeight, item.secondWeight || null, item.netWeight, item.firstWeightTime, item.secondWeightTime || null, item.status, item.operatorName, item.remarks || null, item.entryImagePath || null, item.exitImagePath || null, item.isCancelled ? 1 : 0, item.cancelReason || null, item.source || null, item.destination || null, item.udf1 || null, item.udf2 || null, item.udf3 || null, item.udf4 || null, item.udf5 || null, item.udf6 || null, item.udf7 || null]);
       }
     } else if (table === 'weighing_controller_settings') {
-      const c = DEFAULT_STATE.weighing_controller_settings;
+      const c = cachedState.weighing_controller_settings || DEFAULT_STATE.weighing_controller_settings;
       await this.run(`INSERT INTO weighing_controller_settings (id, ipAddress, portNumber, connectionType, timeout, status, comPort, baudRate, dataBits, parity, stopBits, parsingMode, packetLength, weightStart, weightLength, statusPosition, stableChar, unstableChar) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
         [
           'ctrl_1', 
@@ -1104,11 +1262,10 @@ export class DB {
           c.unstableChar || 'M'
         ]);
     } else if (table === 'system_settings') {
-      const s = DEFAULT_STATE.system_settings;
-      await this.run(`INSERT INTO system_settings (id, companyName, weighbridgeName, ticketTitle, ticketFooter, showRfid, showDriver, showTransporter, showCctv, accentColor, udfConfigs, printFormat, weighingProcesses) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
-        ['sys_1', s.companyName, s.weighbridgeName, s.ticketTitle || null, s.ticketFooter || null, s.showRfid ? 1 : 0, s.showDriver ? 1 : 0, s.showTransporter ? 1 : 0, s.showCctv ? 1 : 0, s.accentColor || 'orange', JSON.stringify(s.udfConfigs || []), JSON.stringify(s.printFormat || {}), JSON.stringify(s.weighingProcesses || DEFAULT_WEIGHING_PROCESSES)]);
+      await this.syncSystemSettingsToSQL();
     } else if (table === 'audit_logs') {
-      for (const item of DEFAULT_STATE.audit_logs) {
+      const items = (cachedState.audit_logs && cachedState.audit_logs.length > 0) ? cachedState.audit_logs : DEFAULT_STATE.audit_logs;
+      for (const item of items) {
         await this.run(`INSERT INTO audit_logs (id, timestamp, username, role, action, module, details) VALUES (?, ?, ?, ?, ?, ?, ?)`, 
           [item.id, item.timestamp, item.username, item.role, item.action, item.module, item.details]);
       }
@@ -1264,7 +1421,7 @@ export class DB {
 
   public static saveUsers(users: Array<User & { passwordHash: string }>) {
     cachedState.users = users;
-    persistJsonDebounced();
+    persistJsonSync();
     this.run('DELETE FROM users').then(() => {
       for (const item of users) {
         this.run(`INSERT INTO users (id, username, roleId, status, createdAt, passwordHash) VALUES (?, ?, ?, ?, ?, ?)`, 
@@ -1280,7 +1437,7 @@ export class DB {
 
   public static saveRoles(roles: Role[]) {
     cachedState.roles = roles;
-    persistJsonDebounced();
+    persistJsonSync();
     this.run('DELETE FROM roles').then(() => {
       for (const item of roles) {
         this.run(`INSERT INTO roles (id, name, description, privileges) VALUES (?, ?, ?, ?)`, 
@@ -1296,7 +1453,7 @@ export class DB {
 
   public static saveVehicles(vehicles: Vehicle[]) {
     cachedState.vehicles = vehicles;
-    persistJsonDebounced();
+    persistJsonSync();
     this.run('DELETE FROM vehicles').then(() => {
       for (const item of vehicles) {
         this.run(`INSERT INTO vehicles (id, vehicleNumber, rfidTag, vehicleType, tareWeight, defaultCustomerId, defaultMaterialId, defaultTransporterId, defaultDriverId, defaultSource, defaultDestination, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
@@ -1315,7 +1472,7 @@ export class DB {
       ...c,
       companyType: c.companyType || 'Customer'
     }));
-    persistJsonDebounced();
+    persistJsonSync();
     this.run('DELETE FROM customers').then(() => {
       for (const item of cachedState.customers) {
         this.run(`INSERT INTO customers (id, customerCode, customerName, companyType, address, contactPerson, phone, email, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
@@ -1331,7 +1488,7 @@ export class DB {
 
   public static saveMaterials(materials: Material[]) {
     cachedState.materials = materials;
-    persistJsonDebounced();
+    persistJsonSync();
     this.run('DELETE FROM materials').then(() => {
       for (const item of materials) {
         this.run(`INSERT INTO materials (id, materialCode, materialName, unit, description, status) VALUES (?, ?, ?, ?, ?, ?)`, 
@@ -1347,7 +1504,7 @@ export class DB {
 
   public static saveTransporters(transporters: Transporter[]) {
     cachedState.transporters = transporters;
-    persistJsonDebounced();
+    persistJsonSync();
     this.run('DELETE FROM transporters').then(() => {
       for (const item of transporters) {
         this.run(`INSERT INTO transporters (id, transporterCode, transporterName, phone, email, status) VALUES (?, ?, ?, ?, ?, ?)`, 
@@ -1363,7 +1520,7 @@ export class DB {
 
   public static saveDrivers(drivers: Driver[]) {
     cachedState.drivers = drivers;
-    persistJsonDebounced();
+    persistJsonSync();
     this.run('DELETE FROM drivers').then(() => {
       for (const item of drivers) {
         this.run(`INSERT INTO drivers (id, driverName, mobileNumber, licenseNumber, transporterName, status) VALUES (?, ?, ?, ?, ?, ?)`, 
@@ -1379,7 +1536,7 @@ export class DB {
 
   public static saveSources(sources: Source[]) {
     cachedState.sources = sources;
-    persistJsonDebounced();
+    persistJsonSync();
     this.run('DELETE FROM sources').then(() => {
       for (const item of sources) {
         this.run(`INSERT INTO sources (id, sourceCode, sourceName, location, contactPerson, phone, status) VALUES (?, ?, ?, ?, ?, ?, ?)`, 
@@ -1395,7 +1552,7 @@ export class DB {
 
   public static saveDestinations(destinations: Destination[]) {
     cachedState.destinations = destinations;
-    persistJsonDebounced();
+    persistJsonSync();
     this.run('DELETE FROM destinations').then(() => {
       for (const item of destinations) {
         this.run(`INSERT INTO destinations (id, destinationCode, destinationName, location, contactPerson, phone, status) VALUES (?, ?, ?, ?, ?, ?, ?)`, 
@@ -1411,7 +1568,7 @@ export class DB {
 
   public static saveTransactions(txs: WeighmentTransaction[]) {
     cachedState.weighment_transactions = txs;
-    persistJsonDebounced();
+    persistJsonSync();
     this.run('DELETE FROM weighment_transactions').then(() => {
       for (const item of txs) {
         this.run(`INSERT INTO weighment_transactions (id, transactionNo, vehicleNumber, rfidTag, customerName, materialName, transporterName, driverName, processType, weighingProcess, firstWeight, secondWeight, netWeight, firstWeightTime, secondWeightTime, status, operatorName, remarks, entryImagePath, exitImagePath, isCancelled, cancelReason, source, destination, udf1, udf2, udf3, udf4, udf5, udf6, udf7) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
@@ -1427,7 +1584,7 @@ export class DB {
 
   public static saveControllerSettings(settings: WeighingControllerSettings) {
     cachedState.weighing_controller_settings = settings;
-    persistJsonDebounced();
+    persistJsonSync();
     this.run('DELETE FROM weighing_controller_settings').then(() => {
       this.run(`INSERT INTO weighing_controller_settings (id, ipAddress, portNumber, connectionType, timeout, status, comPort, baudRate, dataBits, parity, stopBits, parsingMode, packetLength, weightStart, weightLength, statusPosition, stableChar, unstableChar) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
         [
@@ -1458,18 +1615,78 @@ export class DB {
     return cachedState.system_settings;
   }
 
+  public static async syncSystemSettingsToSQL() {
+    const s = cachedState.system_settings;
+    try {
+      await this.run('DELETE FROM system_settings');
+      await this.run(
+        `INSERT INTO system_settings (
+          id, companyName, weighbridgeName, ticketTitle, ticketFooter,
+          showRfid, showDriver, showTransporter, showCctv, accentColor,
+          logoUrl, showLogo, logoPosition, logoHeight, showLogoOnThermal,
+          udfConfigs, printFormat, weighingProcesses, emailSettings, whatsappSettings
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          'sys_1',
+          s.companyName,
+          s.weighbridgeName,
+          s.ticketTitle || null,
+          s.ticketFooter || null,
+          s.showRfid ? 1 : 0,
+          s.showDriver ? 1 : 0,
+          s.showTransporter ? 1 : 0,
+          s.showCctv ? 1 : 0,
+          s.accentColor || 'orange',
+          s.logoUrl || null,
+          s.showLogo ? 1 : 0,
+          s.logoPosition || 'left',
+          s.logoHeight || 62,
+          s.showLogoOnThermal ? 1 : 0,
+          JSON.stringify(s.udfConfigs || []),
+          JSON.stringify(s.printFormat || {}),
+          JSON.stringify(s.weighingProcesses || DEFAULT_WEIGHING_PROCESSES),
+          JSON.stringify(s.emailSettings || DEFAULT_EMAIL_SETTINGS),
+          JSON.stringify(s.whatsappSettings || DEFAULT_WHATSAPP_SETTINGS)
+        ]
+      );
+    } catch {
+      try {
+        await this.run(
+          `INSERT INTO system_settings (id, companyName, weighbridgeName, ticketTitle, ticketFooter, showRfid, showDriver, showTransporter, showCctv, accentColor, udfConfigs, printFormat, weighingProcesses) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            'sys_1',
+            s.companyName,
+            s.weighbridgeName,
+            s.ticketTitle || null,
+            s.ticketFooter || null,
+            s.showRfid ? 1 : 0,
+            s.showDriver ? 1 : 0,
+            s.showTransporter ? 1 : 0,
+            s.showCctv ? 1 : 0,
+            s.accentColor || 'orange',
+            JSON.stringify(s.udfConfigs || []),
+            JSON.stringify(s.printFormat || {}),
+            JSON.stringify(s.weighingProcesses || DEFAULT_WEIGHING_PROCESSES)
+          ]
+        );
+      } catch {}
+    }
+  }
+
   public static saveSystemSettings(settings: SystemSettings) {
-    cachedState.system_settings = settings;
-    persistJsonDebounced();
-    this.run('DELETE FROM system_settings').then(() => {
-      this.run(`INSERT INTO system_settings (id, companyName, weighbridgeName, ticketTitle, ticketFooter, showRfid, showDriver, showTransporter, showCctv, accentColor, udfConfigs, printFormat, weighingProcesses) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
-        ['sys_1', settings.companyName, settings.weighbridgeName, settings.ticketTitle || null, settings.ticketFooter || null, settings.showRfid ? 1 : 0, settings.showDriver ? 1 : 0, settings.showTransporter ? 1 : 0, settings.showCctv ? 1 : 0, settings.accentColor || 'orange', JSON.stringify(settings.udfConfigs || []), JSON.stringify(settings.printFormat || {}), JSON.stringify(settings.weighingProcesses || DEFAULT_WEIGHING_PROCESSES)])
-        .catch(() => {
-          // Fallback if schema hasn't migrated yet
-          this.run(`INSERT INTO system_settings (id, companyName, weighbridgeName, ticketTitle, ticketFooter, showRfid, showDriver, showTransporter, showCctv, accentColor, udfConfigs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
-            ['sys_1', settings.companyName, settings.weighbridgeName, settings.ticketTitle || null, settings.ticketFooter || null, settings.showRfid ? 1 : 0, settings.showDriver ? 1 : 0, settings.showTransporter ? 1 : 0, settings.showCctv ? 1 : 0, settings.accentColor || 'orange', JSON.stringify(settings.udfConfigs || [])]);
-        });
-    }).catch(() => {});
+    // Preserve existing emailSettings and whatsappSettings if not provided in incoming object
+    cachedState.system_settings = {
+      ...cachedState.system_settings,
+      ...settings,
+      emailSettings: settings.emailSettings 
+        ? { ...cachedState.system_settings.emailSettings, ...settings.emailSettings }
+        : cachedState.system_settings.emailSettings || DEFAULT_EMAIL_SETTINGS,
+      whatsappSettings: settings.whatsappSettings
+        ? { ...cachedState.system_settings.whatsappSettings, ...settings.whatsappSettings }
+        : cachedState.system_settings.whatsappSettings || DEFAULT_WHATSAPP_SETTINGS
+    };
+    persistJsonSync();
+    this.syncSystemSettingsToSQL().catch(() => {});
   }
 
   // --- CCTV Camera Settings ---
@@ -1479,7 +1696,7 @@ export class DB {
 
   public static saveCCTVSettings(settings: CCTVSettings) {
     cachedState.cctv_settings = settings;
-    persistJsonDebounced();
+    persistJsonSync();
   }
 
   // --- Email Settings & Logs ---
@@ -1492,7 +1709,22 @@ export class DB {
       ...(cachedState.system_settings.emailSettings || DEFAULT_EMAIL_SETTINGS),
       ...emailSettings
     };
-    persistJsonDebounced();
+    persistJsonSync();
+    this.syncSystemSettingsToSQL().catch(() => {});
+  }
+
+  // --- WhatsApp Settings ---
+  public static getWhatsAppSettings(): WhatsAppSettings {
+    return cachedState.system_settings.whatsappSettings || DEFAULT_WHATSAPP_SETTINGS;
+  }
+
+  public static saveWhatsAppSettings(whatsappSettings: Partial<WhatsAppSettings>) {
+    cachedState.system_settings.whatsappSettings = {
+      ...(cachedState.system_settings.whatsappSettings || DEFAULT_WHATSAPP_SETTINGS),
+      ...whatsappSettings
+    };
+    persistJsonSync();
+    this.syncSystemSettingsToSQL().catch(() => {});
   }
 
   public static getEmailLogs(): EmailDispatchLog[] {
@@ -1505,7 +1737,7 @@ export class DB {
     if (cachedState.email_logs.length > 500) {
       cachedState.email_logs = cachedState.email_logs.slice(0, 500);
     }
-    persistJsonDebounced();
+    persistJsonSync();
   }
 
   // --- Audit Logs ---

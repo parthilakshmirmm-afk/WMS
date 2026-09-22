@@ -229,8 +229,12 @@ export const api = {
     request<{ success: boolean; message: string; recipients: string[]; status: 'sent' | 'simulated' | 'failed'; error?: string }>('/api/reports/send-email', { method: 'POST', body: JSON.stringify(body) }),
   getEmailLogs: () => request<any[]>('/api/email/logs'),
 
-  // WhatsApp Dispatch (Text-only without First and Second CCTV images)
-  sendTransactionWhatsApp: (transactionId: string, body?: { phone?: string; recipientName?: string; customMessage?: string }) =>
+  // WhatsApp Configuration & Dispatch (Text-only without First and Second CCTV images)
+  getWhatsAppSettings: () => request<any>('/api/whatsapp-settings'),
+  saveWhatsAppSettings: (body: any) => request<any>('/api/whatsapp-settings', { method: 'POST', body: JSON.stringify(body) }),
+  testWhatsAppConnection: (body: { testPhone: string; config?: any }) =>
+    request<{ success: boolean; phone: string; message: string; whatsappUrl: string }>('/api/whatsapp/test', { method: 'POST', body: JSON.stringify(body) }),
+  sendTransactionWhatsApp: (transactionId: string, body?: { phone?: string; recipientName?: string; customMessage?: string; excludeImages?: boolean }) =>
     request<{
       success: boolean;
       transactionNo: string;

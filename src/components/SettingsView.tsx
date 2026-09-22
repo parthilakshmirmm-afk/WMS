@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Settings, Radio, Building2, ShieldCheck, Check, AlertTriangle, RefreshCw, Sliders, Camera, Video, Printer, GitBranch, Layers, Mail
+  Settings, Radio, Building2, ShieldCheck, Check, AlertTriangle, RefreshCw, Sliders, Camera, Video, Printer, GitBranch, Layers, Mail, MessageSquare
 } from 'lucide-react';
 import { api } from '../utils/api';
 import { 
@@ -10,6 +10,7 @@ import {
 import CCTVSettingsCard from './CCTVSettingsCard';
 import PrintDesignerCard from './PrintDesignerCard';
 import EmailSettingsCard from './EmailSettingsCard';
+import WhatsAppSettingsCard from './WhatsAppSettingsCard';
 import { DEFAULT_PRINT_SETTINGS } from './TicketTemplate';
 
 interface SettingsViewProps {
@@ -89,7 +90,7 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
   const [weighingProcesses, setWeighingProcesses] = useState<WeighingProcessConfig[]>(DEFAULT_WEIGHING_PROCESSES);
 
   // Tab selector state
-  const [activeTab, setActiveTab] = useState<'all' | 'email' | 'process' | 'print_designer' | 'cctv' | 'controller' | 'branding' | 'udf'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'email' | 'whatsapp' | 'process' | 'print_designer' | 'cctv' | 'controller' | 'branding' | 'udf'>('all');
 
   // Fetch current configs
   const loadSettings = async () => {
@@ -500,6 +501,7 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
         {[
           { id: 'all', label: 'All Settings', icon: Settings },
           { id: 'email', label: 'Email Notifications', icon: Mail, highlight: true },
+          { id: 'whatsapp', label: 'WhatsApp Notifications', icon: MessageSquare, highlight: true },
           { id: 'process', label: 'Weighing Processes', icon: GitBranch, highlight: false },
           { id: 'print_designer', label: 'Docket & Printout Designer', icon: Printer, highlight: false },
           { id: 'cctv', label: 'IP CCTV Cameras', icon: Camera, highlight: false },
@@ -535,6 +537,15 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
       {/* EMAIL NOTIFICATIONS & DISPATCH CARD */}
       {(activeTab === 'all' || activeTab === 'email') && (
         <EmailSettingsCard
+          hasWritePrivilege={hasWritePrivilege()}
+          onSuccess={msg => { setSuccessMsg(msg); setTimeout(() => setSuccessMsg(''), 4000); }}
+          onError={msg => { setErrorMsg(msg); setTimeout(() => setErrorMsg(''), 5000); }}
+        />
+      )}
+
+      {/* WHATSAPP NOTIFICATIONS & DISPATCH CARD */}
+      {(activeTab === 'all' || activeTab === 'whatsapp') && (
+        <WhatsAppSettingsCard
           hasWritePrivilege={hasWritePrivilege()}
           onSuccess={msg => { setSuccessMsg(msg); setTimeout(() => setSuccessMsg(''), 4000); }}
           onError={msg => { setErrorMsg(msg); setTimeout(() => setErrorMsg(''), 5000); }}

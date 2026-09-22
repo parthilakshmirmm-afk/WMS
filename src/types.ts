@@ -269,6 +269,7 @@ export interface SystemSettings {
   logoHeight?: number;
   showLogoOnThermal?: boolean;
   emailSettings?: EmailSettings;
+  whatsappSettings?: WhatsAppSettings;
 }
 
 export type EmailDispatchMode = 'automatic' | 'manual';
@@ -287,6 +288,28 @@ export interface EmailSettings {
   senderEmail?: string;
   subjectTemplate?: string;
 }
+
+export interface WhatsAppSettings {
+  enabled: boolean;
+  defaultPhone: string; // Default WhatsApp mobile number
+  optionalPhone?: string; // Optional secondary WhatsApp mobile number
+  sendToDriverPhone?: boolean; // Send/suggest to Driver mobile from record
+  sendToCustomerPhone?: boolean; // Send/suggest to Customer/Supplier mobile
+  sendToTransporterPhone?: boolean; // Send/suggest to Transporter mobile
+  customMessagePrefix?: string; // Header note or company greeting
+  customMessageSuffix?: string; // Footer note or disclaimer
+}
+
+export const DEFAULT_WHATSAPP_SETTINGS: WhatsAppSettings = {
+  enabled: true,
+  defaultPhone: '9876543210',
+  optionalPhone: '',
+  sendToDriverPhone: true,
+  sendToCustomerPhone: true,
+  sendToTransporterPhone: false,
+  customMessagePrefix: '',
+  customMessageSuffix: 'Thank you for your business. Drive safely!'
+};
 
 export interface EmailDispatchLog {
   id: string;
