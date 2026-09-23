@@ -153,6 +153,12 @@ export default function TicketTemplate({
             <span>PROCESS:</span>
             <span style={{ fontWeight: 700, textTransform: 'uppercase' }}>{transaction.processType}</span>
           </div>
+          {transaction.contractCode && (
+            <div className="flex justify-between" style={{ display: 'flex', justifyContent: 'space-between', color: '#1e3a8a' }}>
+              <span>CONTRACT:</span>
+              <span style={{ fontWeight: 900, fontFamily: 'monospace' }}>{transaction.contractCode}</span>
+            </div>
+          )}
           <div className="flex justify-between" style={{ display: 'flex', justifyContent: 'space-between' }}>
             <span>CUSTOMER:</span>
             <span style={{ fontWeight: 700 }}>{transaction.customerName}</span>
@@ -432,6 +438,12 @@ export default function TicketTemplate({
               <span>Cargo & Consignment</span>
               <span className="font-mono text-slate-400">Scale Gate #1</span>
             </div>
+            {transaction.contractCode && (
+              <div className="flex justify-between items-center py-0.5 bg-blue-50/80 px-1 rounded border border-blue-200">
+                <span className="font-black text-blue-900 text-[10px] uppercase font-mono">Contract Ref:</span>
+                <span className="font-mono font-black text-blue-900 text-[11px]">{transaction.contractCode}</span>
+              </div>
+            )}
             <div className="flex justify-between items-center py-0.5">
               <span className="font-bold text-slate-500 text-[11px]">Material:</span>
               <span className="font-black text-slate-950 text-xs truncate max-w-[160px]">{transaction.materialName || 'N/A'}</span>

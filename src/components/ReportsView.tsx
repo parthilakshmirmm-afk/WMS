@@ -2,12 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { 
   Compass, Search, Filter, Printer, Download, RefreshCw, FileText, 
   Trash2, ShieldAlert, ArrowRightLeft, User, Check, ShieldCheck, BadgeInfo, Eye, Tag,
-  Pencil, Lock, Scale, AlertTriangle, GitBranch, Zap, Mail, MessageSquare
+  Pencil, Lock, Scale, AlertTriangle, GitBranch, Zap, Mail, MessageSquare,
+  Briefcase, Layers, BarChart3, TrendingUp, CheckCircle, Percent, ChevronRight
 } from 'lucide-react';
 import { api } from '../utils/api';
 import { 
   WeighmentTransaction, AuditLog, SystemSettings,
-  Vehicle, Customer, Material, Transporter, Driver, Source, Destination,
+  Vehicle, Customer, Material, Transporter, Driver, Source, Destination, Contract,
   DEFAULT_WEIGHING_PROCESSES, WeighingProcessConfig
 } from '../types';
 import { printReportLedger } from '../utils/printHelper';
@@ -22,7 +23,7 @@ interface ReportsViewProps {
 }
 
 type ReportType = 
-  | 'detailed' | 'daily' | 'vehicle' | 'customer' | 'material' | 'transporter' 
+  | 'detailed' | 'daily' | 'contract' | 'vehicle' | 'customer' | 'material' | 'transporter' 
   | 'driver' | 'pending' | 'completed' | 'single' | 'standard' | 'audit_logs' | 'cancelled';
 
 export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsViewProps) {
@@ -43,6 +44,7 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
   const [sourceQuery, setSourceQuery] = useState('');
   const [destinationQuery, setDestinationQuery] = useState('');
   const [weighingProcessQuery, setWeighingProcessQuery] = useState('');
+  const [contractQuery, setContractQuery] = useState('');
 
   // Dialog controllers for cancellation
   const [cancellingTx, setCancellingTx] = useState<WeighmentTransaction | null>(null);
@@ -58,6 +60,8 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
     materialName: string;
     transporterName: string;
     driverName: string;
+    contractId: string;
+    contractCode: string;
     weighingProcess: string;
     source: string;
     destination: string;
@@ -76,6 +80,8 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
     materialName: '',
     transporterName: '',
     driverName: '',
+    contractId: '',
+    contractCode: '',
     weighingProcess: '',
     source: '',
     destination: '',
@@ -97,6 +103,7 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
   const [driversList, setDriversList] = useState<Driver[]>([]);
   const [sourcesList, setSourcesList] = useState<Source[]>([]);
   const [destinationsList, setDestinationsList] = useState<Destination[]>([]);
+  const [contractsList, setContractsList] = useState<Contract[]>([]);
 
   // Status/Audit message
   const [errorMsg, setErrorMsg] = useState('');
@@ -112,7 +119,7 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
     setLoading(true);
     setErrorMsg('');
     try {
-      const [txs, logs, settings, vList, cList, mList, tList, dList, sList, dstList] = await Promise.all([
+      const [txs, logs, settings, vList, cList, mList, tList, dList, sList, dstList, cntList] = await Promise.all([
         api.getTransactions(),
         api.getAuditLogs(),
         api.getSystemSettings().catch(() => null),
@@ -122,7 +129,8 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
         api.getTransporters().catch(() => []),
         api.getDrivers().catch(() => []),
         api.getSources().catch(() => []),
-        api.getDestinations().catch(() => [])
+        api.getDestinations().catch(() => []),
+        api.getContracts().catch(() => [])
       ]);
       setTransactions(txs);
       setAuditLogs(logs);
@@ -134,6 +142,7 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
       if (dList) setDriversList(dList);
       if (sList) setSourcesList(sList);
       if (dstList) setDestinationsList(dstList);
+      if (cntList) setContractsList(cntList);
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to pull transaction logs.');
     } finally {
@@ -186,8 +195,17 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
       }
     }
 
+    // 4B. Contract Master filter
+    if (contractQuery && contractQuery !== 'All') {
+      const match = (tx.contractId === contractQuery) || 
+        ((tx.contractCode || '').toLowerCase() === contractQuery.toLowerCase());
+      if (!match) return false;
+    }
+
     // 5. Report specific type logic
     switch (reportType) {
+      case 'contract':
+        return Boolean(tx.contractCode || tx.contractId);
       case 'cancelled':
         return tx.isCancelled === true;
       case 'pending':
@@ -309,6 +327,8 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
       materialName: tx.materialName || '',
       transporterName: tx.transporterName || '',
       driverName: tx.driverName || '',
+      contractId: tx.contractId || '',
+      contractCode: tx.contractCode || '',
       weighingProcess: tx.weighingProcess || tx.processType || 'Standard',
       source: tx.source || '',
       destination: tx.destination || '',
@@ -356,11 +376,14 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
     setSavingEdit(true);
     try {
       const targetId = editingTx.id || editingTx.transactionNo;
+      const matchedContract = contractsList.find(c => c.id === editForm.contractId || c.contractCode === editForm.contractId);
       const updated = await api.updateTransaction(targetId, {
         ...editForm,
         id: editingTx.id,
         transactionNo: editingTx.transactionNo,
-        vehicleNumber: editForm.vehicleNumber.toUpperCase().trim()
+        vehicleNumber: editForm.vehicleNumber.toUpperCase().trim(),
+        contractId: matchedContract ? matchedContract.id : (editForm.contractId || undefined),
+        contractCode: matchedContract ? matchedContract.contractCode : (editForm.contractCode || undefined)
       });
 
       setTransactions(prev => prev.map(t => (t.id === updated.id || t.transactionNo === updated.transactionNo) ? updated : t));
@@ -410,7 +433,7 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
 
     if (format === 'Excel') {
       const headers = [
-        'Transaction No', 'Vehicle Number', 'RFID Tag', 'Company', 'Material Name', 
+        'Transaction No', 'Vehicle Number', 'Contract Code', 'RFID Tag', 'Company', 'Material Name', 
         'Weighing Process', 'Source', 'Destination',
         'Transporter Name', 'Driver Name', 'Process Type', 'First Weight (kg)', 'Second Weight (kg)', 
         'Net Weight (kg)', 'First Weight Time', 'Second Weight Time', 'Status', 'Operator', 'Remarks'
@@ -419,6 +442,7 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
       const rows = filteredTransactions.map(tx => [
         tx.transactionNo,
         tx.vehicleNumber,
+        tx.contractCode || '-',
         tx.rfidTag || 'N/A',
         tx.customerName,
         tx.materialName,
@@ -459,6 +483,7 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
         <tr>
           <td class="font-mono" style="font-weight: 700;">${tx.transactionNo}</td>
           <td class="font-mono" style="font-weight: 700;">${tx.vehicleNumber}</td>
+          <td><span style="font-family: monospace; font-size: 10px; font-weight: 800; color: #1e3a8a;">${tx.contractCode || '-'}</span></td>
           <td><span style="font-size: 10px; font-weight: 800; text-transform: uppercase;">${tx.weighingProcess || tx.processType}</span></td>
           <td>${tx.customerName}</td>
           <td>${tx.materialName}</td>
@@ -475,6 +500,24 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
         </tr>
       `).join('');
 
+      const activeContractObj = contractQuery ? contractsList.find(c => c.id === contractQuery || c.contractCode === contractQuery) : null;
+      const contractBannerHtml = activeContractObj ? `
+        <div style="background-color: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 6px; padding: 10px; margin-bottom: 14px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+            <div>
+              <span style="font-weight: 800; font-size: 12px; color: #0f172a;">CONTRACT: ${activeContractObj.contractCode} &bull; ${activeContractObj.contractTitle}</span>
+              <span style="font-size: 11px; color: #475569; margin-left: 8px;">(${activeContractObj.companyName} - ${activeContractObj.contractType})</span>
+            </div>
+            <span style="font-size: 10px; font-weight: 700; color: #0f172a;">Valid: ${activeContractObj.startDate} to ${activeContractObj.endDate}</span>
+          </div>
+          <div style="font-size: 10px; color: #334155;">
+            <strong>Order Qty:</strong> ${activeContractObj.totalOrderQty} MT &bull; 
+            <strong>Weighed Consumed:</strong> ${activeContractObj.totalConsumedQty} MT &bull; 
+            <strong>Balance Remaining:</strong> ${activeContractObj.totalRemainQty} MT
+          </div>
+        </div>
+      ` : '';
+
       const reportContent = `
         <div>
           <div style="border-bottom: 2px solid #0f172a; padding-bottom: 12px; margin-bottom: 16px; display: flex; justify-content: space-between; align-items: flex-end;">
@@ -483,6 +526,7 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
               <p style="margin: 0 0 4px 0; font-size: 12px; font-weight: 700; color: #475569; text-transform: uppercase;">${weighbridge} &bull; TRANSACTION LEDGER</p>
               <p style="margin: 0; font-size: 11px; color: #64748b;">
                 Report Category: <strong>${reportType.toUpperCase()}</strong> | Date Range: <strong>${startDate || 'All Time'} to ${endDate || 'All Time'}</strong>
+                ${contractQuery ? ` | Contract: <strong>${activeContractObj?.contractCode || contractQuery}</strong>` : ''}
                 ${weighingProcessQuery && weighingProcessQuery !== 'All' ? ` | Process: <strong>${weighingProcessQuery}</strong>` : ''}
                 ${sourceQuery ? ` | Source: <strong>${sourceQuery}</strong>` : ''}
                 ${destinationQuery ? ` | Destination: <strong>${destinationQuery}</strong>` : ''}
@@ -494,11 +538,14 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
             </div>
           </div>
 
+          ${contractBannerHtml}
+
           <table>
             <thead>
               <tr>
                 <th>Docket ID</th>
                 <th>Vehicle No</th>
+                <th>Contract</th>
                 <th>Process</th>
                 <th>Company</th>
                 <th>Material Name</th>
@@ -569,10 +616,12 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
               setSourceQuery('');
               setDestinationQuery('');
               setWeighingProcessQuery('');
+              setContractQuery('');
             }}
             className="p-2.5 bg-white border-2 border-slate-950 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-[#F97316] outline-none shadow-[2px_2px_0px_#000]"
           >
             <option value="detailed">Detailed Transaction Log</option>
+            <option value="contract">📜 Contract Ledger & Quota Fulfillment Report</option>
             <option value="daily">Daily Weighment Ledger</option>
             <option value="pending">Pending Vehicle Report</option>
             <option value="completed">Completed Ticket Report</option>
@@ -604,6 +653,7 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
                 setSourceQuery('');
                 setDestinationQuery('');
                 setWeighingProcessQuery('');
+                setContractQuery('');
               }}
               className="text-xs text-[#F97316] hover:text-orange-700 font-black uppercase tracking-wider font-mono transition-colors"
             >
@@ -736,8 +786,8 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
             </div>
           </div>
 
-          {/* Row 3: Source and Destination Filters */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+          {/* Row 3: Source, Destination, and Contract Master Filter */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
             {/* Source / Origin */}
             <div>
               <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono flex items-center justify-between">
@@ -769,7 +819,333 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
                 className="mt-1 w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
               />
             </div>
+
+            {/* Contract Master Filter */}
+            <div>
+              <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-blue-900 font-black">
+                  <Briefcase className="w-3.5 h-3.5 text-blue-600" /> Contract Master
+                </span>
+                <span className="text-[9px] text-blue-600 font-bold">Filter by order quota</span>
+              </label>
+              <select
+                value={contractQuery}
+                onChange={e => setContractQuery(e.target.value)}
+                className="mt-1 w-full p-2.5 bg-white border-2 border-blue-900/40 focus:border-blue-900 rounded-lg text-xs font-bold focus:ring-2 focus:ring-blue-500 outline-none text-slate-900"
+              >
+                <option value="">All Contracts / Non-Contract Dockets</option>
+                {contractsList.map(c => (
+                  <option key={c.id} value={c.id}>
+                    [{c.contractCode}] {c.contractTitle} ({c.companyName}) — {c.status}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* CONTRACT QUOTA LEDGER & FULFILLMENT HUD                                   */}
+      {/* Displayed when Contract report is selected OR a specific contract query is picked */}
+      {/* ========================================================================= */}
+      {(reportType === 'contract' || Boolean(contractQuery)) && (
+        <div className="space-y-4">
+          {(() => {
+            // Selected contract or all contracts
+            const activeContract = contractQuery 
+              ? contractsList.find(c => c.id === contractQuery || c.contractCode.toLowerCase() === contractQuery.toLowerCase())
+              : null;
+
+            if (activeContract) {
+              const pctFulfilled = activeContract.totalOrderQty > 0 
+                ? Math.min(100, Math.round((activeContract.totalConsumedQty / activeContract.totalOrderQty) * 100))
+                : 0;
+
+              return (
+                <div className="bento-card p-5 bg-gradient-to-br from-slate-950 via-slate-900 to-blue-950 text-white border-2 border-slate-950 shadow-[4px_4px_0px_#000] space-y-5">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-800 pb-4">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="px-2.5 py-0.5 rounded text-[11px] font-black uppercase font-mono bg-blue-600 text-white shadow-sm flex items-center gap-1.5">
+                          <Briefcase className="w-3.5 h-3.5" />
+                          {activeContract.contractCode}
+                        </span>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase border ${
+                          activeContract.contractType === 'Purchase' 
+                            ? 'bg-purple-900/60 text-purple-200 border-purple-500' 
+                            : 'bg-emerald-900/60 text-emerald-200 border-emerald-500'
+                        }`}>
+                          {activeContract.contractType} Contract
+                        </span>
+                        <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase border ${
+                          activeContract.status === 'Active'
+                            ? 'bg-emerald-500/20 text-emerald-400 border-emerald-500/50'
+                            : activeContract.status === 'Completed'
+                            ? 'bg-blue-500/20 text-blue-400 border-blue-500/50'
+                            : 'bg-amber-500/20 text-amber-400 border-amber-500/50'
+                        }`}>
+                          Status: {activeContract.status}
+                        </span>
+                      </div>
+                      <h2 className="text-xl font-black uppercase tracking-tight text-white font-display">
+                        {activeContract.contractTitle}
+                      </h2>
+                      <p className="text-xs text-slate-300 font-medium">
+                        Partner Organization: <strong className="text-white">{activeContract.companyName}</strong> [{activeContract.companyType || 'Partner'}] &bull; Validity: <span className="font-mono text-amber-300">{activeContract.startDate}</span> to <span className="font-mono text-amber-300">{activeContract.endDate}</span>
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-3 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setContractQuery('')}
+                        className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-xs font-black uppercase tracking-wider font-mono rounded-lg border border-slate-700 text-slate-200 transition"
+                      >
+                        View All Contracts
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Summary Metric Cards */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                    <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-3.5 space-y-1">
+                      <span className="text-[10px] font-black uppercase text-slate-400 font-mono tracking-wider">Total Contract Order</span>
+                      <p className="text-2xl font-black font-mono text-white">
+                        {activeContract.totalOrderQty.toLocaleString()} <span className="text-xs text-slate-400 font-sans font-bold">MT</span>
+                      </p>
+                      <span className="text-[10px] text-slate-400 font-sans block">{activeContract.materials.length} material lines</span>
+                    </div>
+
+                    <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-3.5 space-y-1">
+                      <span className="text-[10px] font-black uppercase text-emerald-400 font-mono tracking-wider flex items-center gap-1">
+                        <TrendingUp className="w-3 h-3 text-emerald-400" /> Weighed Consumed
+                      </span>
+                      <p className="text-2xl font-black font-mono text-emerald-400">
+                        {activeContract.totalConsumedQty.toLocaleString()} <span className="text-xs text-slate-400 font-sans font-bold">MT</span>
+                      </p>
+                      <span className="text-[10px] text-emerald-300/80 font-mono block">{pctFulfilled}% quota filled</span>
+                    </div>
+
+                    <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-3.5 space-y-1">
+                      <span className="text-[10px] font-black uppercase text-amber-400 font-mono tracking-wider">Remaining Balance</span>
+                      <p className="text-2xl font-black font-mono text-amber-300">
+                        {activeContract.totalRemainQty.toLocaleString()} <span className="text-xs text-slate-400 font-sans font-bold">MT</span>
+                      </p>
+                      <span className="text-[10px] text-slate-400 font-sans block">Pending dispatch</span>
+                    </div>
+
+                    <div className="bg-slate-800/80 border border-slate-700/80 rounded-xl p-3.5 space-y-1">
+                      <span className="text-[10px] font-black uppercase text-blue-400 font-mono tracking-wider">Executed Weighments</span>
+                      <p className="text-2xl font-black font-mono text-blue-400">
+                        {filteredTransactions.length} <span className="text-xs text-slate-400 font-sans font-bold">Dockets</span>
+                      </p>
+                      <span className="text-[10px] text-slate-400 font-sans block">Non-cancelled tickets</span>
+                    </div>
+                  </div>
+
+                  {/* Overall Contract Progress Bar */}
+                  <div className="space-y-1.5 bg-slate-950/60 p-3.5 rounded-xl border border-slate-800">
+                    <div className="flex items-center justify-between text-xs font-mono font-black">
+                      <span className="text-slate-300 flex items-center gap-2">
+                        <Percent className="w-3.5 h-3.5 text-blue-400" />
+                        Contract Fulfillment Progress: <strong className="text-white">{pctFulfilled}% Complete</strong>
+                      </span>
+                      <span className="text-slate-400 font-sans text-[11px]">
+                        {activeContract.totalConsumedQty.toLocaleString()} / {activeContract.totalOrderQty.toLocaleString()} MT
+                      </span>
+                    </div>
+                    <div className="w-full bg-slate-800 rounded-full h-3 overflow-hidden p-0.5">
+                      <div 
+                        className={`h-full rounded-full transition-all duration-500 ${
+                          pctFulfilled >= 100 
+                            ? 'bg-gradient-to-r from-emerald-500 to-teal-400' 
+                            : pctFulfilled > 75 
+                            ? 'bg-gradient-to-r from-amber-500 to-orange-400'
+                            : 'bg-gradient-to-r from-blue-600 to-indigo-500'
+                        }`}
+                        style={{ width: `${pctFulfilled}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Material-by-Material Quota Breakdown Ledger */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs font-black uppercase tracking-wider font-mono text-slate-300 flex items-center gap-1.5">
+                        <Layers className="w-3.5 h-3.5 text-[#F97316]" />
+                        Material Quotas & Execution Breakdown
+                      </h4>
+                      <span className="text-[10px] text-slate-400 font-mono">
+                        Live dynamic aggregation against weighbridge ledger
+                      </span>
+                    </div>
+
+                    <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-950/80">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-900 border-b border-slate-800 font-mono text-[10px] text-slate-400 uppercase font-black">
+                          <tr>
+                            <th className="py-2.5 px-4">Material Cargo</th>
+                            <th className="py-2.5 px-4 text-right">Order Quota</th>
+                            <th className="py-2.5 px-4 text-right">Weighed Consumed</th>
+                            <th className="py-2.5 px-4 text-right">Remaining Balance</th>
+                            <th className="py-2.5 px-4">Quota Utilization</th>
+                            <th className="py-2.5 px-4 text-center">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-800 font-mono">
+                          {activeContract.materials.map((mat, idx) => {
+                            const mOrder = Number(mat.orderQty) || 0;
+                            const mConsumed = Number(mat.consumedQty) || 0;
+                            const mRemain = Number(mat.remainQty) || Math.max(0, mOrder - mConsumed);
+                            const mPct = mOrder > 0 ? Math.min(100, Math.round((mConsumed / mOrder) * 100)) : 0;
+                            const isExhausted = mRemain <= 0;
+
+                            return (
+                              <tr key={idx} className="hover:bg-slate-900/60 transition-colors">
+                                <td className="py-2.5 px-4">
+                                  <div className="font-sans font-bold text-white text-xs">{mat.materialName}</div>
+                                  <span className="text-[10px] text-slate-400 font-mono">{mat.materialCode} &bull; Unit: {mat.unit || 'MT'}</span>
+                                </td>
+                                <td className="py-2.5 px-4 text-right font-bold text-white">
+                                  {mOrder.toLocaleString()} <span className="text-[10px] text-slate-400">{mat.unit || 'MT'}</span>
+                                </td>
+                                <td className="py-2.5 px-4 text-right font-black text-emerald-400">
+                                  {mConsumed.toLocaleString()} <span className="text-[10px] text-slate-400">{mat.unit || 'MT'}</span>
+                                </td>
+                                <td className="py-2.5 px-4 text-right font-black text-amber-300">
+                                  {mRemain.toLocaleString()} <span className="text-[10px] text-slate-400">{mat.unit || 'MT'}</span>
+                                </td>
+                                <td className="py-2.5 px-4 w-44">
+                                  <div className="space-y-1">
+                                    <div className="flex justify-between text-[10px] text-slate-400">
+                                      <span>{mPct}%</span>
+                                      <span>{mConsumed} / {mOrder}</span>
+                                    </div>
+                                    <div className="w-full bg-slate-800 rounded-full h-1.5 overflow-hidden">
+                                      <div 
+                                        className={`h-full rounded-full ${isExhausted ? 'bg-emerald-400' : 'bg-blue-500'}`}
+                                        style={{ width: `${mPct}%` }}
+                                      />
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="py-2.5 px-4 text-center">
+                                  <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase border ${
+                                    isExhausted 
+                                      ? 'bg-emerald-950 text-emerald-300 border-emerald-500' 
+                                      : 'bg-blue-950 text-blue-300 border-blue-500'
+                                  }`}>
+                                    {isExhausted ? 'Fulfilled' : 'In Progress'}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {activeContract.remarks && (
+                    <div className="text-xs bg-slate-950/40 p-2.5 rounded-lg border border-slate-800/80 text-slate-300">
+                      <strong className="text-slate-200 uppercase font-mono text-[10px]">Contract Terms / Notes:</strong> {activeContract.remarks}
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
+            // If no specific contract query is chosen, show the Executive Contract Registry Overview Cards
+            return (
+              <div className="bento-card p-5 bg-white border-2 border-slate-950 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b-2 border-slate-100 pb-3">
+                  <div>
+                    <h3 className="text-sm font-black uppercase tracking-tight text-slate-900 font-display flex items-center gap-2">
+                      <Briefcase className="w-4 h-4 text-[#F97316]" />
+                      Contract Registry Quota Dashboard ({contractsList.length} Active Agreements)
+                    </h3>
+                    <p className="text-xs text-slate-500 font-medium">
+                      Select a contract to filter weighment dockets and inspect quota progress
+                    </p>
+                  </div>
+                  <span className="text-[10px] font-mono font-black uppercase text-blue-900 bg-blue-100 px-2.5 py-1 rounded-lg border border-blue-300">
+                    Live Quota Tracking Active
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {contractsList.map(contract => {
+                    const pct = contract.totalOrderQty > 0
+                      ? Math.min(100, Math.round((contract.totalConsumedQty / contract.totalOrderQty) * 100))
+                      : 0;
+                    
+                    const isSelected = contractQuery === contract.id;
+
+                    return (
+                      <div 
+                        key={contract.id}
+                        onClick={() => setContractQuery(contract.id)}
+                        className={`p-4 rounded-xl border-2 cursor-pointer transition-all duration-150 space-y-3 ${
+                          isSelected 
+                            ? 'bg-blue-50 border-blue-600 shadow-[3px_3px_0px_#2563eb]' 
+                            : 'bg-slate-50 hover:bg-white border-slate-950 shadow-[2px_2px_0px_#000] hover:shadow-[3px_3px_0px_#000]'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="flex items-center gap-1.5">
+                              <span className="font-mono text-xs font-black text-blue-900 bg-blue-100 px-1.5 py-0.5 rounded border border-blue-300">
+                                {contract.contractCode}
+                              </span>
+                              <span className="text-[10px] font-black uppercase px-1.5 py-0.5 rounded bg-slate-200 text-slate-800">
+                                {contract.contractType}
+                              </span>
+                            </div>
+                            <h4 className="font-black text-xs text-slate-900 mt-1 uppercase line-clamp-1">
+                              {contract.contractTitle}
+                            </h4>
+                            <p className="text-[11px] font-bold text-slate-600 line-clamp-1">
+                              {contract.companyName}
+                            </p>
+                          </div>
+
+                          <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase ${
+                            contract.status === 'Active' ? 'bg-emerald-100 text-emerald-900 border border-emerald-400' : 'bg-slate-200 text-slate-700'
+                          }`}>
+                            {contract.status}
+                          </span>
+                        </div>
+
+                        {/* Quota Progress */}
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-[10px] font-mono font-bold">
+                            <span className="text-slate-600">Consumed: {contract.totalConsumedQty} / {contract.totalOrderQty} MT</span>
+                            <span className="text-blue-900 font-black">{pct}%</span>
+                          </div>
+                          <div className="w-full bg-slate-200 rounded-full h-2 overflow-hidden">
+                            <div 
+                              className={`h-full rounded-full ${pct >= 100 ? 'bg-emerald-600' : 'bg-blue-600'}`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between pt-1 border-t border-slate-200 text-[10px] font-mono">
+                          <span className="text-slate-500">
+                            Balance: <strong className="text-amber-800">{contract.totalRemainQty} MT</strong>
+                          </span>
+                          <span className="text-blue-600 font-bold flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
+                            Filter Dockets <ChevronRight className="w-3 h-3" />
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -906,6 +1282,7 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
                     <th className="py-3 px-5">Ticket No</th>
                     <th className="py-3 px-5">Date/Time (In)</th>
                     <th className="py-3 px-5">Vehicle</th>
+                    <th className="py-3 px-5">Contract</th>
                     <th className="py-3 px-5">Process</th>
                     <th className="py-3 px-5">Company</th>
                     <th className="py-3 px-5">Material Cargo</th>
@@ -919,7 +1296,7 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
                 </thead>
                 <tbody className="divide-y-2 divide-slate-100 font-bold text-slate-900">
                   {filteredTransactions.length === 0 ? (
-                    <tr><td colSpan={12} className="py-8 text-center text-slate-400 italic font-bold">No matching weighment dockets found</td></tr>
+                    <tr><td colSpan={13} className="py-8 text-center text-slate-400 italic font-bold">No matching weighment dockets found</td></tr>
                   ) : (
                     filteredTransactions.map((tx) => (
                       <tr key={tx.id} className={`hover:bg-slate-50 ${tx.isCancelled ? 'bg-slate-100/60 opacity-60 line-through text-slate-400' : ''}`}>
@@ -928,6 +1305,24 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
                           {new Date(tx.firstWeightTime).toLocaleDateString()} {new Date(tx.firstWeightTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                         </td>
                         <td className="py-3.5 px-5 font-black font-mono text-slate-950">{tx.vehicleNumber}</td>
+                        
+                        {/* Contract Identifier */}
+                        <td className="py-3.5 px-5 font-mono">
+                          {tx.contractCode ? (
+                            <button
+                              type="button"
+                              onClick={() => setContractQuery(tx.contractId || tx.contractCode || '')}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-black uppercase bg-blue-100 text-blue-900 border border-blue-400 hover:bg-blue-200 cursor-pointer transition-colors"
+                              title={`Filter report by Contract ${tx.contractCode}`}
+                            >
+                              <Briefcase className="w-3 h-3 text-blue-700" />
+                              <span>{tx.contractCode}</span>
+                            </button>
+                          ) : (
+                            <span className="text-slate-300 font-mono text-xs">—</span>
+                          )}
+                        </td>
+
                         <td className="py-3.5 px-5">
                           <span className={`px-2 py-0.5 rounded text-[9px] font-black uppercase border-2 border-slate-950 shadow-[1px_1px_0px_#000] ${
                             (tx.weighingProcess === 'Single' || tx.processType === 'Single') ? 'bg-sky-100 text-sky-950' : 'bg-indigo-100 text-indigo-950'
@@ -1329,6 +1724,44 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
                         placeholder="SEARCH COMPANY (CUSTOMER / SUPPLIER)..."
                         isCreatable={true}
                       />
+                    </div>
+
+                    {/* Contract Master Agreement */}
+                    <div>
+                      <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono mb-1 flex items-center justify-between">
+                        <span className="flex items-center gap-1.5 text-blue-900 font-bold">
+                          <Briefcase className="w-3.5 h-3.5 text-blue-600" />
+                          Contract Master Agreement
+                        </span>
+                        <span className="text-[9px] text-slate-400 font-normal">Optional Link</span>
+                      </label>
+                      <select
+                        value={editForm.contractId}
+                        onChange={e => {
+                          const selectedId = e.target.value;
+                          const cObj = contractsList.find(c => c.id === selectedId || c.contractCode === selectedId);
+                          setEditForm(prev => ({
+                            ...prev,
+                            contractId: selectedId,
+                            contractCode: cObj ? cObj.contractCode : '',
+                            customerName: (cObj && !prev.customerName) ? cObj.companyName : prev.customerName
+                          }));
+                        }}
+                        className="w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold uppercase focus:ring-2 focus:ring-[#F97316] outline-none text-slate-900"
+                      >
+                        <option value="">[NO CONTRACT LINKED - GENERAL CARGO]</option>
+                        {contractsList.map(c => (
+                          <option key={c.id} value={c.id}>
+                            [{c.contractCode}] {c.contractTitle} ({c.companyName}) — {c.status}
+                          </option>
+                        ))}
+                      </select>
+                      {editForm.contractId && (
+                        <div className="mt-1 text-[9px] text-blue-700 font-bold uppercase flex items-center gap-1">
+                          <CheckCircle className="w-3 h-3 text-blue-600" />
+                          Weighment net payload contributes to {editForm.contractCode || 'contract'} quota balance
+                        </div>
+                      )}
                     </div>
 
                     {/* Cargo Material */}

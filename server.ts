@@ -605,6 +605,93 @@ app.delete('/api/destinations/:id', (req: Request, res: Response) => {
 });
 
 // ==========================================
+// 5C. CONTRACT MASTER CRUD & TRANSACTIONS
+// ==========================================
+app.get('/api/contracts', (req: Request, res: Response) => {
+  res.json(DB.getContracts());
+});
+
+app.get('/api/contracts/:id', (req: Request, res: Response) => {
+  const contract = DB.getContractById(req.params.id);
+  if (!contract) {
+    res.status(404).json({ error: 'Contract not found' });
+    return;
+  }
+  res.json(contract);
+});
+
+app.get('/api/contracts/:id/transactions', (req: Request, res: Response) => {
+  const transactions = DB.getContractTransactions(req.params.id);
+  res.json(transactions);
+});
+
+app.post('/api/contracts', (req: Request, res: Response) => {
+  const { contractCode, contractTitle, companyName, materials } = req.body;
+  if (!contractCode || !contractTitle || !companyName) {
+    res.status(400).json({ error: 'Contract Code, Contract Title, and Customer/Supplier Company Name are required.' });
+    return;
+  }
+
+  const existing = DB.getContracts();
+  if (existing.some(c => c.contractCode.toLowerCase() === contractCode.trim().toLowerCase())) {
+    res.status(400).json({ error: `Contract Code "${contractCode}" already exists. Please choose a unique code.` });
+    return;
+  }
+
+  if (!Array.isArray(materials) || materials.length === 0) {
+    res.status(400).json({ error: 'At least one material with order quantity is required for the contract.' });
+    return;
+  }
+
+  const created = DB.addContract(req.body);
+  logSystemAction(req, 'Create Contract', 'Master Data', `Created contract ${created.contractCode} (${created.contractTitle}) for ${created.companyName}`);
+  res.json(created);
+});
+
+app.put('/api/contracts/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const existing = DB.getContracts();
+  const contract = existing.find(c => c.id === id || c.contractCode.toLowerCase() === id.toLowerCase());
+
+  if (!contract) {
+    res.status(404).json({ error: 'Contract not found' });
+    return;
+  }
+
+  if (req.body.contractCode && req.body.contractCode.toLowerCase() !== contract.contractCode.toLowerCase()) {
+    if (existing.some(c => c.id !== contract.id && c.contractCode.toLowerCase() === req.body.contractCode.toLowerCase())) {
+      res.status(400).json({ error: `Contract Code "${req.body.contractCode}" is already in use.` });
+      return;
+    }
+  }
+
+  const updated = DB.updateContract(contract.id, req.body);
+  logSystemAction(req, 'Update Contract', 'Master Data', `Updated contract ${updated?.contractCode || id} for ${updated?.companyName}`);
+  res.json(updated);
+});
+
+app.delete('/api/contracts/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const contract = DB.getContractById(id);
+  if (!contract) {
+    res.status(404).json({ error: 'Contract not found' });
+    return;
+  }
+
+  const txs = DB.getContractTransactions(contract.id);
+  if (txs.length > 0) {
+    res.status(400).json({ 
+      error: `Cannot delete contract "${contract.contractCode}" because ${txs.length} weighment transactions are linked to it. You can mark it as Suspended or Expired instead.` 
+    });
+    return;
+  }
+
+  const success = DB.deleteContract(contract.id);
+  logSystemAction(req, 'Delete Contract', 'Master Data', `Deleted contract ${contract.contractCode} (${contract.contractTitle})`);
+  res.json({ success, message: `Contract ${contract.contractCode} deleted successfully.` });
+});
+
+// ==========================================
 // 6. RFID LOOKUP ENGINE
 // ==========================================
 app.get('/api/rfid/lookup/:tag', (req: Request, res: Response) => {
@@ -661,7 +748,7 @@ app.post('/api/transactions', async (req: Request, res: Response) => {
     id, // Passed in for second weight standard transactions
     vehicleNumber, rfidTag, customerName, materialName, transporterName, 
     driverName, processType, capturedWeight, remarks, entryImagePath, exitImagePath,
-    source, destination, udf1, udf2, udf3, udf4, udf5, udf6, udf7,
+    source, destination, contractId, contractCode, udf1, udf2, udf3, udf4, udf5, udf6, udf7,
     weighingProcess,
     isStable, weightStatus,
     isManualOverride, overrideReason
@@ -725,6 +812,8 @@ app.post('/api/transactions', async (req: Request, res: Response) => {
       exitImagePath: finalExitImagePath || `/assets/mocks/cctv_exit_${Math.floor(Math.random() * 3) + 1}.jpg`,
       source: source !== undefined ? source : txs[existingIdx].source,
       destination: destination !== undefined ? destination : txs[existingIdx].destination,
+      contractId: contractId !== undefined ? contractId : txs[existingIdx].contractId,
+      contractCode: contractCode !== undefined ? contractCode : txs[existingIdx].contractCode,
       udf1: udf1 !== undefined ? udf1 : txs[existingIdx].udf1,
       udf2: udf2 !== undefined ? udf2 : txs[existingIdx].udf2,
       udf3: udf3 !== undefined ? udf3 : txs[existingIdx].udf3,
@@ -832,6 +921,8 @@ app.post('/api/transactions', async (req: Request, res: Response) => {
       exitImagePath: finalExitImagePath,
       source,
       destination,
+      contractId,
+      contractCode,
       udf1,
       udf2,
       udf3,
@@ -907,6 +998,8 @@ app.post('/api/transactions', async (req: Request, res: Response) => {
       entryImagePath: finalEntryImagePath || `/assets/mocks/cctv_entry_${Math.floor(Math.random() * 3) + 1}.jpg`,
       source,
       destination,
+      contractId,
+      contractCode,
       udf1,
       udf2,
       udf3,
@@ -1016,6 +1109,8 @@ const handleEditTransaction = (req: Request, res: Response) => {
     weighingProcess,
     source,
     destination,
+    contractId,
+    contractCode,
     remarks,
     udf1, udf2, udf3, udf4, udf5, udf6, udf7
   } = req.body;
@@ -1037,6 +1132,14 @@ const handleEditTransaction = (req: Request, res: Response) => {
   if (materialName !== undefined && materialName !== existingTx.materialName) {
     changes.push(`Material: ${existingTx.materialName || 'None'} → ${materialName}`);
     existingTx.materialName = materialName;
+  }
+  if (contractId !== undefined && contractId !== existingTx.contractId) {
+    changes.push(`Contract ID: ${existingTx.contractId || 'None'} → ${contractId}`);
+    existingTx.contractId = contractId;
+  }
+  if (contractCode !== undefined && contractCode !== existingTx.contractCode) {
+    changes.push(`Contract Code: ${existingTx.contractCode || 'None'} → ${contractCode}`);
+    existingTx.contractCode = contractCode;
   }
   if (transporterName !== undefined && transporterName !== existingTx.transporterName) {
     changes.push(`Transporter: ${existingTx.transporterName || 'None'} → ${transporterName}`);

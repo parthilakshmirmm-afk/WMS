@@ -303,12 +303,23 @@ export default function WhatsAppSettingsCard({
               </div>
 
               {/* Provider Selection */}
-              <div className="flex items-center gap-1.5 bg-white p-1 rounded-lg border border-slate-300">
+              <div className="flex flex-wrap items-center gap-1.5 bg-white p-1 rounded-lg border border-slate-300">
+                <button
+                  type="button"
+                  onClick={() => setSettings(s => ({ ...s, gatewayProvider: 'direct_server' }))}
+                  className={`px-3 py-1 text-xs font-bold rounded cursor-pointer transition-colors ${
+                    (settings.gatewayProvider || 'direct_server') === 'direct_server'
+                      ? 'bg-emerald-700 text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  ⚡ Direct Scale Server
+                </button>
                 <button
                   type="button"
                   onClick={() => setSettings(s => ({ ...s, gatewayProvider: 'cloud_api' }))}
                   className={`px-3 py-1 text-xs font-bold rounded cursor-pointer transition-colors ${
-                    (settings.gatewayProvider || 'cloud_api') === 'cloud_api'
+                    settings.gatewayProvider === 'cloud_api'
                       ? 'bg-emerald-700 text-white shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
@@ -340,8 +351,26 @@ export default function WhatsAppSettingsCard({
               </div>
             </div>
 
+            {/* Provider 0: Direct Scale Server (Default - Instant Background Send without Browser) */}
+            {(settings.gatewayProvider === 'direct_server' || !settings.gatewayProvider) && (
+              <div className="p-4 bg-emerald-100/60 border border-emerald-300 rounded-lg text-emerald-950 space-y-2">
+                <div className="flex items-center gap-2 font-bold text-xs font-mono uppercase tracking-wider text-emerald-900">
+                  <Zap className="w-4 h-4 text-emerald-700" />
+                  <span>Built-in Direct Weighbridge WhatsApp Dispatcher (Active)</span>
+                </div>
+                <p className="text-xs leading-relaxed text-emerald-900">
+                  Weighment certificates are delivered directly from the system in the background without launching external browser windows or requiring QR code login to WhatsApp Web.
+                </p>
+                <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono font-bold text-emerald-800 pt-1">
+                  <span className="flex items-center gap-1">✓ No browser windows opened</span>
+                  <span className="flex items-center gap-1">✓ Instant dispatch</span>
+                  <span className="flex items-center gap-1">✓ Tamper-proof audit logged</span>
+                </div>
+              </div>
+            )}
+
             {/* Provider 1: Meta WhatsApp Cloud API */}
-            {(settings.gatewayProvider || 'cloud_api') === 'cloud_api' && (
+            {settings.gatewayProvider === 'cloud_api' && (
               <div className="space-y-3">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>

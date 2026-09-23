@@ -3,10 +3,13 @@ import {
   Database, Plus, Edit2, Trash2, Search, Filter, RefreshCw, X, Check, ShieldAlert,
   Truck, Building2, Package, TruckIcon, UserSquare2, Eye, Tag,
   Scale, Radio, MapPin, Navigation, Download, AlertTriangle, CheckCircle2, Sliders,
-  ArrowUpRight, ArrowDownLeft
+  ArrowUpRight, ArrowDownLeft, ScrollText, FileCheck, Layers
 } from 'lucide-react';
 import { api } from '../utils/api';
-import { Vehicle, Customer, Material, Transporter, Driver, Source, Destination, WeighingControllerSettings } from '../types';
+import { 
+  Vehicle, Customer, Material, Transporter, Driver, Source, Destination, 
+  WeighingControllerSettings, Contract, ContractMaterial, ContractType, ContractStatus 
+} from '../types';
 import SearchableSelect from './SearchableSelect';
 
 interface MasterViewsProps {
@@ -29,11 +32,17 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
   const [drivers, setDrivers] = useState<Driver[]>([]);
   const [sources, setSources] = useState<Source[]>([]);
   const [destinations, setDestinations] = useState<Destination[]>([]);
+  const [contracts, setContracts] = useState<Contract[]>([]);
 
   // Form Modals State
   const [showModal, setShowModal] = useState(false);
   const [modalType, setModalType] = useState<'add' | 'edit'>('add');
   const [editId, setEditId] = useState<string | null>(null);
+
+  // Contract Details & Transaction Modal State
+  const [selectedContractView, setSelectedContractView] = useState<Contract | null>(null);
+  const [contractTransactions, setContractTransactions] = useState<any[]>([]);
+  const [loadingContractTx, setLoadingContractTx] = useState(false);
 
   // Individual record form values
   const [vehicleForm, setVehicleForm] = useState<Partial<Vehicle>>({
@@ -61,6 +70,45 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
     destinationCode: '', destinationName: '', location: '', contactPerson: '', phone: '', status: 'Active'
   });
 
+  // Contract form state
+  const [contractTypeFilter, setContractTypeFilter] = useState<'All' | 'Sales' | 'Purchase'>('All');
+  const [contractForm, setContractForm] = useState<{
+    contractCode: string;
+    contractTitle: string;
+    contractType: ContractType;
+    companyId: string;
+    companyName: string;
+    companyType: 'Customer' | 'Supplier';
+    startDate: string;
+    endDate: string;
+    status: ContractStatus;
+    remarks: string;
+    materials: {
+      materialId: string;
+      materialCode: string;
+      materialName: string;
+      unit: string;
+      orderQty: number;
+      consumedQty: number;
+      remainQty: number;
+      unitPrice?: number;
+    }[];
+  }>({
+    contractCode: '',
+    contractTitle: '',
+    contractType: 'Sales',
+    companyId: '',
+    companyName: '',
+    companyType: 'Customer',
+    startDate: new Date().toISOString().slice(0, 10),
+    endDate: new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10),
+    status: 'Active',
+    remarks: '',
+    materials: [
+      { materialId: '', materialCode: '', materialName: '', unit: 'MT', orderQty: 0, consumedQty: 0, remainQty: 0, unitPrice: 0 }
+    ]
+  });
+
   // Weighing Controller & Live Tare Weight State
   const [controllerSettings, setControllerSettings] = useState<WeighingControllerSettings | null>(null);
   const [liveScaleWeight, setLiveScaleWeight] = useState<number>(0);
@@ -74,14 +122,15 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
     setLoading(true);
     setErrorMsg('');
     try {
-      const [v, c, m, t, d, s, dst] = await Promise.all([
+      const [v, c, m, t, d, s, dst, cnt] = await Promise.all([
         api.getVehicles(),
         api.getCustomers(),
         api.getMaterials(),
         api.getTransporters(),
         api.getDrivers(),
         api.getSources(),
-        api.getDestinations()
+        api.getDestinations(),
+        api.getContracts()
       ]);
       setVehicles(v);
       setCustomers(c);
@@ -90,6 +139,7 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
       setDrivers(d);
       setSources(s);
       setDestinations(dst);
+      setContracts(cnt || []);
 
       // Also check controller settings for weighing scale integration
       try {
@@ -207,6 +257,7 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
   const hasWritePrivilege = () => {
     if (activeTab === 'sources') return userPrivileges.includes('manage_sources') || userPrivileges.includes('manage_vehicles');
     if (activeTab === 'destinations') return userPrivileges.includes('manage_destinations') || userPrivileges.includes('manage_vehicles');
+    if (activeTab === 'contracts') return userPrivileges.includes('manage_contracts') || userPrivileges.includes('manage_vehicles');
     return userPrivileges.includes('manage_vehicles'); // Unified write checks
   };
 
@@ -240,6 +291,8 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
         await api.deleteSource(id);
       } else if (activeTab === 'destinations') {
         await api.deleteDestination(id);
+      } else if (activeTab === 'contracts') {
+        await api.deleteContract(id);
       }
       showFeedback('Entry deleted successfully');
       fetchAllData();
@@ -278,6 +331,33 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
     setDriverForm({ driverName: '', mobileNumber: '', licenseNumber: '', transporterName: '', status: 'Active' });
     setSourceForm({ sourceCode: '', sourceName: '', location: '', contactPerson: '', phone: '', status: 'Active' });
     setDestinationForm({ destinationCode: '', destinationName: '', location: '', contactPerson: '', phone: '', status: 'Active' });
+    
+    // Contract Form reset
+    const defaultMat = materials.length > 0 ? materials[0] : null;
+    setContractForm({
+      contractCode: '',
+      contractTitle: '',
+      contractType: 'Sales',
+      companyId: customers.length > 0 ? customers[0].id : '',
+      companyName: customers.length > 0 ? customers[0].customerName : '',
+      companyType: (customers.length > 0 && customers[0].companyType === 'Supplier') ? 'Supplier' : 'Customer',
+      startDate: new Date().toISOString().slice(0, 10),
+      endDate: new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10),
+      status: 'Active',
+      remarks: '',
+      materials: [
+        {
+          materialId: defaultMat?.id || '',
+          materialCode: defaultMat?.materialCode || '',
+          materialName: defaultMat?.materialName || '',
+          unit: defaultMat?.unit || 'MT',
+          orderQty: 1000,
+          consumedQty: 0,
+          remainQty: 1000,
+          unitPrice: 0
+        }
+      ]
+    });
 
     setShowModal(true);
   };
@@ -312,6 +392,31 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
       setSourceForm(record);
     } else if (activeTab === 'destinations') {
       setDestinationForm(record);
+    } else if (activeTab === 'contracts') {
+      setContractForm({
+        contractCode: record.contractCode || '',
+        contractTitle: record.contractTitle || '',
+        contractType: record.contractType || 'Sales',
+        companyId: record.companyId || '',
+        companyName: record.companyName || '',
+        companyType: record.companyType || (record.contractType === 'Purchase' ? 'Supplier' : 'Customer'),
+        startDate: record.startDate || new Date().toISOString().slice(0, 10),
+        endDate: record.endDate || new Date().toISOString().slice(0, 10),
+        status: record.status || 'Active',
+        remarks: record.remarks || '',
+        materials: Array.isArray(record.materials) && record.materials.length > 0 
+          ? record.materials.map((m: any) => ({
+              materialId: m.materialId || '',
+              materialCode: m.materialCode || '',
+              materialName: m.materialName || '',
+              unit: m.unit || 'MT',
+              orderQty: Number(m.orderQty) || 0,
+              consumedQty: Number(m.consumedQty) || 0,
+              remainQty: Number(m.remainQty) !== undefined ? Number(m.remainQty) : Math.max(0, (Number(m.orderQty) || 0) - (Number(m.consumedQty) || 0)),
+              unitPrice: m.unitPrice ? Number(m.unitPrice) : undefined
+            }))
+          : [{ materialId: '', materialCode: '', materialName: '', unit: 'MT', orderQty: 0, consumedQty: 0, remainQty: 0 }]
+      });
     }
 
     setShowModal(true);
@@ -374,6 +479,31 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
           await api.addDestination(destinationForm);
         } else {
           await api.updateDestination(editId!, destinationForm);
+        }
+      } else if (activeTab === 'contracts') {
+        if (!contractForm.contractCode.trim()) throw new Error('Contract Code is required');
+        if (!contractForm.contractTitle.trim()) throw new Error('Contract Title is required');
+        if (!contractForm.companyName.trim()) throw new Error('Customer / Supplier Company is required');
+        if (!contractForm.materials || contractForm.materials.length === 0) {
+          throw new Error('At least one material must be added to the contract');
+        }
+        for (const [idx, mat] of contractForm.materials.entries()) {
+          if (!mat.materialName.trim()) throw new Error(`Material #${idx + 1} must have a name selected`);
+          if (Number(mat.orderQty) <= 0) throw new Error(`Material "${mat.materialName || `#${idx + 1}`}" must have an Order Quantity greater than 0`);
+        }
+
+        const payload = {
+          ...contractForm,
+          contractCode: contractForm.contractCode.trim().toUpperCase(),
+          totalOrderQty: contractForm.materials.reduce((s, m) => s + (Number(m.orderQty) || 0), 0),
+          totalConsumedQty: contractForm.materials.reduce((s, m) => s + (Number(m.consumedQty) || 0), 0),
+          totalRemainQty: Math.max(0, contractForm.materials.reduce((s, m) => s + (Number(m.orderQty) || 0) - (Number(m.consumedQty) || 0), 0))
+        };
+
+        if (modalType === 'add') {
+          await api.addContract(payload);
+        } else {
+          await api.updateContract(editId!, payload);
         }
       }
 
@@ -1285,6 +1415,383 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
         </div>
       );
     }
+
+    if (activeTab === 'contracts') {
+      const totalOrderCalc = contractForm.materials.reduce((s, m) => s + (Number(m.orderQty) || 0), 0);
+      const totalConsumedCalc = contractForm.materials.reduce((s, m) => s + (Number(m.consumedQty) || 0), 0);
+      const totalRemainCalc = Math.max(0, totalOrderCalc - totalConsumedCalc);
+
+      return (
+        <div className="space-y-5">
+          {/* Row 1: Code and Title */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-black text-slate-700 uppercase tracking-wider font-mono">Contract Code *</label>
+              <input 
+                type="text" 
+                required
+                disabled={modalType === 'edit'}
+                placeholder="e.g. CNT-2026-001"
+                value={contractForm.contractCode}
+                onChange={e => setContractForm({...contractForm, contractCode: e.target.value.toUpperCase()})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border-2 border-slate-900 rounded-lg text-sm font-mono font-black uppercase disabled:bg-slate-200 focus:ring-2 focus:ring-[#F97316] outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-black text-slate-700 uppercase tracking-wider font-mono">Contract Title / Subject *</label>
+              <input 
+                type="text" 
+                required
+                placeholder="e.g. Annual Slag Supply Agreement 2026"
+                value={contractForm.contractTitle}
+                onChange={e => setContractForm({...contractForm, contractTitle: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border-2 border-slate-900 rounded-lg text-sm font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Row 2: Contract Type and Company */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-black text-slate-700 uppercase tracking-wider font-mono">Contract Type *</label>
+              <div className="grid grid-cols-2 gap-2 mt-1">
+                <button
+                  type="button"
+                  onClick={() => setContractForm({
+                    ...contractForm, 
+                    contractType: 'Sales',
+                    companyType: 'Customer'
+                  })}
+                  className={`p-2.5 rounded-lg border-2 text-xs font-black uppercase flex items-center justify-center gap-1.5 transition-all ${
+                    contractForm.contractType === 'Sales'
+                      ? 'bg-blue-600 text-white border-slate-900 shadow-[2px_2px_0px_#000]'
+                      : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
+                  }`}
+                >
+                  <ArrowUpRight className="w-4 h-4" /> Sales (Customer)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setContractForm({
+                    ...contractForm, 
+                    contractType: 'Purchase',
+                    companyType: 'Supplier'
+                  })}
+                  className={`p-2.5 rounded-lg border-2 text-xs font-black uppercase flex items-center justify-center gap-1.5 transition-all ${
+                    contractForm.contractType === 'Purchase'
+                      ? 'bg-purple-600 text-white border-slate-900 shadow-[2px_2px_0px_#000]'
+                      : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
+                  }`}
+                >
+                  <ArrowDownLeft className="w-4 h-4" /> Purchase (Supplier)
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-black text-slate-700 uppercase tracking-wider font-mono">
+                {contractForm.contractType === 'Sales' ? 'Customer Company *' : 'Supplier Company *'}
+              </label>
+              <div className="mt-1">
+                <SearchableSelect
+                  options={customers
+                    .filter(c => contractForm.contractType === 'Sales' ? (c.companyType || 'Customer') === 'Customer' : c.companyType === 'Supplier')
+                    .concat(customers.filter(c => contractForm.contractType === 'Sales' ? c.companyType === 'Supplier' : (c.companyType || 'Customer') === 'Customer'))
+                    .map(c => ({
+                      value: c.id,
+                      label: c.customerName,
+                      sublabel: `${c.customerCode} • [${c.companyType || 'Customer'}]`
+                    }))}
+                  value={contractForm.companyId}
+                  onChange={val => {
+                    const picked = customers.find(c => c.id === val);
+                    if (picked) {
+                      setContractForm({
+                        ...contractForm,
+                        companyId: picked.id,
+                        companyName: picked.customerName,
+                        companyType: picked.companyType || (contractForm.contractType === 'Purchase' ? 'Supplier' : 'Customer')
+                      });
+                    }
+                  }}
+                  placeholder="Select Customer or Supplier Company..."
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Row 3: Validity Date Range */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-black text-slate-700 uppercase tracking-wider font-mono">Contract Start Date *</label>
+              <input 
+                type="date" 
+                required
+                value={contractForm.startDate}
+                onChange={e => setContractForm({...contractForm, startDate: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border-2 border-slate-900 rounded-lg text-xs font-bold font-mono focus:ring-2 focus:ring-[#F97316] outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-black text-slate-700 uppercase tracking-wider font-mono">Contract Expiry Date *</label>
+              <input 
+                type="date" 
+                required
+                value={contractForm.endDate}
+                onChange={e => setContractForm({...contractForm, endDate: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border-2 border-slate-900 rounded-lg text-xs font-bold font-mono focus:ring-2 focus:ring-[#F97316] outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Row 4: Status and Remarks */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-black text-slate-700 uppercase tracking-wider font-mono">Contract Status</label>
+              <div className="flex flex-wrap gap-2 mt-1">
+                {(['Active', 'Completed', 'Suspended', 'Expired'] as ContractStatus[]).map(st => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => setContractForm({...contractForm, status: st})}
+                    className={`px-3 py-1.5 rounded-lg border-2 text-xs font-bold transition-all ${
+                      contractForm.status === st
+                        ? st === 'Active' ? 'bg-emerald-600 text-white border-slate-900 shadow-[1px_1px_0px_#000]'
+                          : st === 'Completed' ? 'bg-blue-600 text-white border-slate-900 shadow-[1px_1px_0px_#000]'
+                          : st === 'Suspended' ? 'bg-amber-500 text-white border-slate-900 shadow-[1px_1px_0px_#000]'
+                          : 'bg-rose-600 text-white border-slate-900 shadow-[1px_1px_0px_#000]'
+                        : 'bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200'
+                    }`}
+                  >
+                    {st}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-black text-slate-700 uppercase tracking-wider font-mono">Commercial Terms / Remarks</label>
+              <input 
+                type="text" 
+                placeholder="e.g. Rate valid for Q1, FOB dispatch basis"
+                value={contractForm.remarks}
+                onChange={e => setContractForm({...contractForm, remarks: e.target.value})}
+                className="mt-1 w-full p-2.5 bg-slate-50 border-2 border-slate-900 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Dedicated Section: Contract Materials & Order Quotas */}
+          <div className="border-2 border-slate-900 rounded-xl p-4 bg-slate-50 space-y-3 shadow-[2px_2px_0px_#000]">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="text-xs font-black text-slate-950 uppercase font-mono tracking-wider flex items-center gap-1.5">
+                  <Package className="w-4 h-4 text-[#F97316]" /> Contract Materials & Order Quotas
+                </span>
+                <p className="text-[10px] text-slate-500 font-bold uppercase">
+                  Add multiple materials with order quantities to track live weighbridge consumption
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const defaultMat = materials.length > 0 ? materials[0] : null;
+                  setContractForm({
+                    ...contractForm,
+                    materials: [
+                      ...contractForm.materials,
+                      {
+                        materialId: defaultMat?.id || '',
+                        materialCode: defaultMat?.materialCode || '',
+                        materialName: defaultMat?.materialName || '',
+                        unit: defaultMat?.unit || 'MT',
+                        orderQty: 500,
+                        consumedQty: 0,
+                        remainQty: 500,
+                        unitPrice: 0
+                      }
+                    ]
+                  });
+                }}
+                className="px-3 py-1.5 bg-[#F97316] text-white border-2 border-slate-950 rounded-lg text-xs font-black uppercase flex items-center gap-1 shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none hover:bg-orange-600 transition"
+              >
+                <Plus className="w-3.5 h-3.5" /> Add Material
+              </button>
+            </div>
+
+            {/* Materials List table */}
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-slate-200 border-y-2 border-slate-900 font-mono text-[10px] font-black uppercase text-slate-900">
+                  <tr>
+                    <th className="py-2 px-3">Material Name *</th>
+                    <th className="py-2 px-3">Unit</th>
+                    <th className="py-2 px-3">Order Qty *</th>
+                    <th className="py-2 px-3">Consumed Qty</th>
+                    <th className="py-2 px-3">Remaining Qty</th>
+                    <th className="py-2 px-3">Unit Rate (₹)</th>
+                    <th className="py-2 px-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 font-bold">
+                  {contractForm.materials.map((mat, idx) => (
+                    <tr key={idx} className="hover:bg-white transition-colors">
+                      {/* Material Select */}
+                      <td className="py-2.5 px-3 min-w-[200px]">
+                        <select
+                          value={mat.materialId || mat.materialName}
+                          onChange={e => {
+                            const selectedId = e.target.value;
+                            const found = materials.find(m => m.id === selectedId || m.materialName === selectedId);
+                            const updated = [...contractForm.materials];
+                            if (found) {
+                              updated[idx] = {
+                                ...updated[idx],
+                                materialId: found.id,
+                                materialCode: found.materialCode,
+                                materialName: found.materialName,
+                                unit: found.unit || 'MT'
+                              };
+                            } else {
+                              updated[idx] = {
+                                ...updated[idx],
+                                materialName: selectedId,
+                                materialId: '',
+                                materialCode: ''
+                              };
+                            }
+                            setContractForm({ ...contractForm, materials: updated });
+                          }}
+                          className="w-full p-2 bg-white border-2 border-slate-900 rounded-lg text-xs font-bold outline-none focus:ring-2 focus:ring-[#F97316]"
+                        >
+                          <option value="">-- Choose Material --</option>
+                          {materials.map(m => (
+                            <option key={m.id} value={m.id}>
+                              {m.materialName} ({m.materialCode}) - {m.unit}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+
+                      {/* Unit */}
+                      <td className="py-2.5 px-3">
+                        <select
+                          value={mat.unit}
+                          onChange={e => {
+                            const updated = [...contractForm.materials];
+                            updated[idx].unit = e.target.value;
+                            setContractForm({ ...contractForm, materials: updated });
+                          }}
+                          className="p-2 bg-white border-2 border-slate-900 rounded-lg text-xs font-mono font-bold outline-none"
+                        >
+                          <option value="MT">MT</option>
+                          <option value="Bags">Bags</option>
+                          <option value="Kg">Kg</option>
+                          <option value="Tons">Tons</option>
+                        </select>
+                      </td>
+
+                      {/* Order Qty */}
+                      <td className="py-2.5 px-3">
+                        <input
+                          type="number"
+                          min="0.01"
+                          step="any"
+                          required
+                          value={mat.orderQty || ''}
+                          onChange={e => {
+                            const val = parseFloat(e.target.value) || 0;
+                            const updated = [...contractForm.materials];
+                            updated[idx].orderQty = val;
+                            updated[idx].remainQty = Math.max(0, Number((val - (updated[idx].consumedQty || 0)).toFixed(2)));
+                            setContractForm({ ...contractForm, materials: updated });
+                          }}
+                          className="w-28 p-2 bg-white border-2 border-slate-900 rounded-lg text-xs font-mono font-black outline-none focus:ring-2 focus:ring-[#F97316]"
+                        />
+                      </td>
+
+                      {/* Consumed Qty */}
+                      <td className="py-2.5 px-3">
+                        <span className="font-mono font-bold text-slate-700 bg-slate-100 px-2.5 py-1.5 rounded border border-slate-300 inline-block">
+                          {mat.consumedQty.toLocaleString()} {mat.unit}
+                        </span>
+                      </td>
+
+                      {/* Remain Qty */}
+                      <td className="py-2.5 px-3">
+                        <span className={`font-mono font-black px-2.5 py-1.5 rounded border inline-block ${
+                          mat.remainQty === 0 
+                            ? 'bg-rose-100 text-rose-900 border-rose-300' 
+                            : 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                        }`}>
+                          {mat.remainQty.toLocaleString()} {mat.unit}
+                        </span>
+                      </td>
+
+                      {/* Unit Rate */}
+                      <td className="py-2.5 px-3">
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          placeholder="Optional"
+                          value={mat.unitPrice || ''}
+                          onChange={e => {
+                            const val = parseFloat(e.target.value) || undefined;
+                            const updated = [...contractForm.materials];
+                            updated[idx].unitPrice = val;
+                            setContractForm({ ...contractForm, materials: updated });
+                          }}
+                          className="w-24 p-2 bg-white border-2 border-slate-900 rounded-lg text-xs font-mono font-bold outline-none"
+                        />
+                      </td>
+
+                      {/* Action */}
+                      <td className="py-2.5 px-3 text-right">
+                        {contractForm.materials.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const updated = contractForm.materials.filter((_, i) => i !== idx);
+                              setContractForm({ ...contractForm, materials: updated });
+                            }}
+                            className="p-1.5 text-rose-600 hover:bg-rose-100 rounded-lg transition-colors border border-transparent hover:border-rose-300"
+                            title="Remove Material"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Total Balance Summary Box */}
+            <div className="bg-white border-2 border-slate-900 rounded-lg p-3 flex flex-wrap items-center justify-between gap-4 font-mono text-xs">
+              <div className="flex items-center gap-1.5 text-slate-700">
+                <span className="font-bold text-slate-500 uppercase">Items:</span>
+                <span className="font-black text-slate-950">{contractForm.materials.length} Materials</span>
+              </div>
+              <div className="flex items-center gap-6">
+                <div>
+                  <span className="text-[10px] text-slate-500 uppercase block font-bold">Total Order</span>
+                  <span className="text-sm font-black text-slate-950">{totalOrderCalc.toLocaleString()}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-blue-600 uppercase block font-bold">Total Consumed</span>
+                  <span className="text-sm font-black text-blue-700">{totalConsumedCalc.toLocaleString()}</span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-emerald-600 uppercase block font-bold">Total Remaining</span>
+                  <span className="text-sm font-black text-emerald-700">{totalRemainCalc.toLocaleString()}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
     return null;
   };
 
@@ -1327,6 +1834,31 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
     (dst.location && dst.location.toLowerCase().includes(searchQuery.toLowerCase()))
   );
 
+  const filteredContracts = contracts.filter(c => {
+    const q = searchQuery.toLowerCase();
+    const matchesSearch = 
+      c.contractCode.toLowerCase().includes(q) ||
+      c.contractTitle.toLowerCase().includes(q) ||
+      c.companyName.toLowerCase().includes(q) ||
+      (c.materials && c.materials.some(m => m.materialName.toLowerCase().includes(q) || m.materialCode.toLowerCase().includes(q)));
+    
+    if (contractTypeFilter === 'All') return matchesSearch;
+    return matchesSearch && c.contractType === contractTypeFilter;
+  });
+
+  const handleViewContractDetails = async (cnt: Contract) => {
+    setSelectedContractView(cnt);
+    setLoadingContractTx(true);
+    try {
+      const txs = await api.getContractTransactions(cnt.id);
+      setContractTransactions(txs || []);
+    } catch (err) {
+      setContractTransactions([]);
+    } finally {
+      setLoadingContractTx(false);
+    }
+  };
+
   return (
     <div id="master-views-main" className="space-y-6 font-sans">
       
@@ -1350,6 +1882,12 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
             className={`px-3.5 py-1.5 text-xs font-black rounded-lg transition-all flex items-center gap-1.5 ${activeTab === 'customers' ? 'bg-[#F97316] text-white border-2 border-slate-950 shadow-[2px_2px_0px_#000] translate-y-[-1px]' : 'text-slate-700 hover:text-slate-950 hover:bg-slate-350'}`}
           >
             <Building2 className="w-3.5 h-3.5" /> Companies
+          </button>
+          <button 
+            onClick={() => { setActiveTab('contracts'); setSearchQuery(''); }}
+            className={`px-3.5 py-1.5 text-xs font-black rounded-lg transition-all flex items-center gap-1.5 ${activeTab === 'contracts' ? 'bg-[#F97316] text-white border-2 border-slate-950 shadow-[2px_2px_0px_#000] translate-y-[-1px]' : 'text-slate-700 hover:text-slate-950 hover:bg-slate-350'}`}
+          >
+            <ScrollText className="w-3.5 h-3.5" /> Contracts ({contracts.length})
           </button>
           <button 
             onClick={() => { setActiveTab('materials'); setSearchQuery(''); }}
@@ -1393,7 +1931,7 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
             <Search className="w-4 h-4 text-slate-500 absolute left-3.5 top-3.5" />
             <input 
               type="text" 
-              placeholder={activeTab === 'customers' ? 'Search companies (code, name, address)...' : `Search ${activeTab}...`}
+              placeholder={activeTab === 'customers' ? 'Search companies (code, name, address)...' : activeTab === 'contracts' ? 'Search contracts (code, title, company, material)...' : `Search ${activeTab}...`}
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
               className="w-full pl-10 pr-4 py-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold outline-none focus:ring-2 focus:ring-[#F97316]"
@@ -1440,6 +1978,47 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
               </button>
             </div>
           )}
+
+          {/* Quick classification toggle buttons for Contracts tab */}
+          {activeTab === 'contracts' && (
+            <div className="inline-flex bg-slate-100 border-2 border-slate-950 p-0.5 rounded-lg text-xs font-mono font-black">
+              <button
+                type="button"
+                onClick={() => setContractTypeFilter('All')}
+                className={`px-3 py-1.5 rounded-md transition-all ${
+                  contractTypeFilter === 'All'
+                    ? 'bg-slate-900 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                All ({contracts.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setContractTypeFilter('Sales')}
+                className={`px-3 py-1.5 rounded-md transition-all flex items-center gap-1 ${
+                  contractTypeFilter === 'Sales'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-blue-700'
+                }`}
+              >
+                <ArrowUpRight className="w-3 h-3" />
+                Sales ({contracts.filter(c => c.contractType === 'Sales').length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setContractTypeFilter('Purchase')}
+                className={`px-3 py-1.5 rounded-md transition-all flex items-center gap-1 ${
+                  contractTypeFilter === 'Purchase'
+                    ? 'bg-purple-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-purple-700'
+                }`}
+              >
+                <ArrowDownLeft className="w-3 h-3" />
+                Purchase ({contracts.filter(c => c.contractType === 'Purchase').length})
+              </button>
+            </div>
+          )}
         </div>
  
         {/* Action button */}
@@ -1475,7 +2054,7 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
               onClick={openAddModal}
               className="bento-btn-primary py-2.5 px-4 text-xs flex items-center gap-1.5 font-mono uppercase"
             >
-              <Plus className="w-4 h-4" /> {activeTab === 'customers' ? 'Register New Company' : 'Add New Registry'}
+              <Plus className="w-4 h-4" /> {activeTab === 'customers' ? 'Register New Company' : activeTab === 'contracts' ? 'Create Contract' : 'Add New Registry'}
             </button>
           )}
         </div>
@@ -1840,6 +2419,147 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
                 </tbody>
               </table>
             )}
+
+            {/* Tab 8: Contracts */}
+            {activeTab === 'contracts' && (
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="bg-slate-50 border-b-2 border-slate-950 font-black text-slate-900 uppercase font-mono text-[10px] tracking-wider">
+                  <tr>
+                    <th className="py-3 px-5">Contract Code</th>
+                    <th className="py-3 px-5">Contract Title</th>
+                    <th className="py-3 px-5">Type</th>
+                    <th className="py-3 px-5">Company</th>
+                    <th className="py-3 px-5">Validity Period</th>
+                    <th className="py-3 px-5">Materials & Quotas</th>
+                    <th className="py-3 px-5">Consumption Progress</th>
+                    <th className="py-3 px-5">Status</th>
+                    <th className="py-3 px-5 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y-2 divide-slate-100 font-bold text-slate-900">
+                  {filteredContracts.length === 0 ? (
+                    <tr><td colSpan={9} className="py-8 text-center text-slate-400 italic font-bold">No contract records found</td></tr>
+                  ) : (
+                    filteredContracts.map((cnt) => {
+                      const totalOrder = (cnt.materials || []).reduce((s, m) => s + (Number(m.orderQty) || 0), 0);
+                      const totalConsumed = (cnt.materials || []).reduce((s, m) => s + (Number(m.consumedQty) || 0), 0);
+                      const totalRemain = (cnt.materials || []).reduce((s, m) => s + (Number(m.remainQty) !== undefined ? Number(m.remainQty) : Math.max(0, (Number(m.orderQty) || 0) - (Number(m.consumedQty) || 0))), 0);
+                      const pct = totalOrder > 0 ? Math.min(100, Math.round((totalConsumed / totalOrder) * 100)) : 0;
+                      const isExpired = cnt.endDate && new Date(cnt.endDate).getTime() < Date.now();
+
+                      return (
+                        <tr key={cnt.id} className="hover:bg-slate-50">
+                          <td className="py-3.5 px-5 font-mono font-black text-slate-950">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-black text-slate-900 bg-slate-100 px-2.5 py-1 rounded-md border border-slate-900">
+                              <ScrollText className="w-3.5 h-3.5 text-[#F97316]" /> {cnt.contractCode}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-5 font-black text-slate-900 max-w-[200px]">
+                            <div className="truncate" title={cnt.contractTitle}>{cnt.contractTitle}</div>
+                            {cnt.remarks && <div className="text-[10px] text-slate-400 font-medium truncate">{cnt.remarks}</div>}
+                          </td>
+                          <td className="py-3.5 px-5">
+                            <span className={`inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded border ${
+                              cnt.contractType === 'Sales' 
+                                ? 'bg-blue-100 text-blue-900 border-blue-400' 
+                                : 'bg-purple-100 text-purple-900 border-purple-400'
+                            }`}>
+                              {cnt.contractType === 'Sales' ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownLeft className="w-3 h-3" />}
+                              {cnt.contractType.toUpperCase()}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-5 text-slate-700">
+                            <div className="font-bold flex items-center gap-1.5">
+                              <span className="truncate max-w-[140px]">{cnt.companyName}</span>
+                              <span className={`text-[9px] font-mono font-black uppercase px-1 py-0.2 rounded border shrink-0 ${
+                                cnt.companyType === 'Supplier'
+                                  ? 'bg-purple-50 text-purple-800 border-purple-200'
+                                  : 'bg-blue-50 text-blue-800 border-blue-200'
+                              }`}>
+                                {cnt.companyType === 'Supplier' ? 'SUP' : 'CUST'}
+                              </span>
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-5 font-mono text-[11px] text-slate-600">
+                            <div>{cnt.startDate || 'N/A'}</div>
+                            <div className="text-slate-400">to {cnt.endDate || 'N/A'}</div>
+                            {isExpired && cnt.status === 'Active' && (
+                              <span className="text-[9px] text-rose-600 font-black uppercase">Expired</span>
+                            )}
+                          </td>
+                          <td className="py-3.5 px-5">
+                            <div className="flex flex-wrap gap-1 max-w-[260px]">
+                              {(cnt.materials || []).map((m, idx) => (
+                                <span 
+                                  key={idx} 
+                                  className="inline-flex items-center gap-1 text-[10px] font-mono font-bold bg-slate-100 border border-slate-300 rounded px-1.5 py-0.5"
+                                  title={`Order: ${m.orderQty} ${m.unit} | Consumed: ${m.consumedQty} ${m.unit} | Remain: ${m.remainQty} ${m.unit}`}
+                                >
+                                  <Package className="w-2.5 h-2.5 text-slate-500" />
+                                  <span className="truncate max-w-[90px]">{m.materialName}</span>: {m.orderQty.toLocaleString()} {m.unit}
+                                </span>
+                              ))}
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-5 min-w-[170px]">
+                            <div className="space-y-1">
+                              <div className="flex items-center justify-between text-[10px] font-mono">
+                                <span className="font-bold text-slate-600">{totalConsumed.toLocaleString()} / {totalOrder.toLocaleString()}</span>
+                                <span className="font-black text-slate-900">{pct}%</span>
+                              </div>
+                              <div className="w-full h-2 bg-slate-200 rounded-full overflow-hidden border border-slate-300">
+                                <div 
+                                  className={`h-full transition-all duration-300 ${
+                                    pct >= 100 ? 'bg-emerald-500' : pct >= 75 ? 'bg-[#F97316]' : 'bg-blue-600'
+                                  }`}
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                              <div className="text-[10px] font-mono text-emerald-700 font-bold">
+                                Bal: {totalRemain.toLocaleString()}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="py-3.5 px-5">
+                            <span className={`inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full border-2 border-slate-950 ${
+                              cnt.status === 'Active' ? 'bg-emerald-100 text-emerald-950' :
+                              cnt.status === 'Completed' ? 'bg-blue-100 text-blue-950' :
+                              cnt.status === 'Suspended' ? 'bg-amber-100 text-amber-950' :
+                              'bg-rose-100 text-rose-950'
+                            }`}>
+                              {cnt.status.toUpperCase()}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-5 text-right space-x-1.5 whitespace-nowrap">
+                            <button 
+                              onClick={() => handleViewContractDetails(cnt)} 
+                              className="p-1.5 text-slate-700 hover:text-[#F97316] rounded border border-slate-200 hover:border-slate-950 hover:bg-orange-50 transition-colors"
+                              title="View Contract Ledger & Weighing Transactions"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            <button 
+                              onClick={() => openEditModal(cnt)} 
+                              className="p-1.5 text-slate-700 hover:text-blue-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors"
+                              title="Edit Contract"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button 
+                              onClick={() => handleDelete(cnt.id)} 
+                              className="p-1.5 text-slate-700 hover:text-red-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-slate-50 transition-colors"
+                              title="Delete Contract"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            )}
           </div>
         )}
       </div>
@@ -1847,12 +2567,14 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
       {/* FORM DRAWER/MODAL POPUP */}
       {showModal && (
         <div id="master-drawer-modal" className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border-4 border-slate-950 shadow-[8px_8px_0px_#0F172A] w-full max-w-xl max-h-[92vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
+          <div className={`bg-white rounded-2xl border-4 border-slate-950 shadow-[8px_8px_0px_#0F172A] w-full ${activeTab === 'contracts' ? 'max-w-4xl' : 'max-w-xl'} max-h-[92vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150`}>
             
             {/* Modal Title */}
             <div className="bg-slate-950 text-white px-6 py-4.5 flex items-center justify-between border-b-4 border-slate-950 shrink-0">
               <h3 className="font-black text-xs tracking-wider uppercase font-mono">
-                {modalType === 'add' ? 'Create Master Registry Entry' : 'Modify Master Registry Entry'}
+                {modalType === 'add' 
+                  ? (activeTab === 'contracts' ? 'Create New Commercial Contract' : 'Create Master Registry Entry')
+                  : (activeTab === 'contracts' ? 'Modify Contract Master Details' : 'Modify Master Registry Entry')}
               </h3>
               <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-white transition p-1.5 rounded-full hover:bg-slate-800">
                 <X className="w-5 h-5" />
@@ -1886,12 +2608,205 @@ export default function MasterViews({ initialTab = 'vehicles', userPrivileges }:
                   type="submit"
                   className="bento-btn-primary px-5 py-2.5 text-xs font-black uppercase tracking-wider font-mono"
                 >
-                  {modalType === 'add' ? 'Add Entry' : 'Save Changes'}
+                  {modalType === 'add' ? (activeTab === 'contracts' ? 'Create Contract' : 'Add Entry') : 'Save Changes'}
                 </button>
               </div>
 
             </form>
 
+          </div>
+        </div>
+      )}
+
+      {/* CONTRACT DETAILS & LINKED WEIGHMENT TRANSACTIONS MODAL */}
+      {selectedContractView && (
+        <div className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl border-4 border-slate-950 shadow-[8px_8px_0px_#0F172A] w-full max-w-4xl max-h-[92vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-150">
+            {/* Header */}
+            <div className="bg-slate-950 text-white px-6 py-4.5 flex items-center justify-between border-b-4 border-slate-950 shrink-0">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-lg bg-[#F97316] border-2 border-slate-900 flex items-center justify-center font-bold">
+                  <ScrollText className="w-4 h-4 text-white" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h3 className="font-black text-sm tracking-wider uppercase font-mono">{selectedContractView.contractCode}</h3>
+                    <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded border ${
+                      selectedContractView.contractType === 'Sales' 
+                        ? 'bg-blue-600 text-white border-blue-400' 
+                        : 'bg-purple-600 text-white border-purple-400'
+                    }`}>
+                      {selectedContractView.contractType}
+                    </span>
+                    <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded bg-emerald-600 text-white border border-emerald-400">
+                      {selectedContractView.status}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-300 font-bold">{selectedContractView.contractTitle}</p>
+                </div>
+              </div>
+              <button 
+                onClick={() => setSelectedContractView(null)} 
+                className="text-slate-400 hover:text-white transition p-1.5 rounded-full hover:bg-slate-800"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="flex-1 overflow-y-auto p-6 space-y-6">
+              {/* Meta details cards */}
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                <div className="bento-card p-3 bg-slate-50 border-2 border-slate-950">
+                  <span className="text-[9px] font-black text-slate-500 uppercase font-mono block">Company / Party</span>
+                  <span className="text-xs font-black text-slate-950 block truncate mt-0.5">{selectedContractView.companyName}</span>
+                  <span className="text-[9px] text-slate-600 uppercase font-bold">{selectedContractView.companyType}</span>
+                </div>
+                <div className="bento-card p-3 bg-slate-50 border-2 border-slate-950">
+                  <span className="text-[9px] font-black text-slate-500 uppercase font-mono block">Validity Range</span>
+                  <span className="text-xs font-black text-slate-950 block font-mono mt-0.5">
+                    {selectedContractView.startDate}
+                  </span>
+                  <span className="text-[10px] text-slate-600 font-mono">to {selectedContractView.endDate}</span>
+                </div>
+                <div className="bento-card p-3 bg-slate-50 border-2 border-slate-950">
+                  <span className="text-[9px] font-black text-slate-500 uppercase font-mono block">Total Order</span>
+                  <span className="text-sm font-black text-slate-950 block font-mono mt-0.5">
+                    {(selectedContractView.materials || []).reduce((s, m) => s + (Number(m.orderQty) || 0), 0).toLocaleString()}
+                  </span>
+                  <span className="text-[9px] text-blue-700 font-bold">
+                    Consumed: {(selectedContractView.materials || []).reduce((s, m) => s + (Number(m.consumedQty) || 0), 0).toLocaleString()}
+                  </span>
+                </div>
+                <div className="bento-card p-3 bg-emerald-50 border-2 border-slate-950">
+                  <span className="text-[9px] font-black text-emerald-800 uppercase font-mono block">Balance Remaining</span>
+                  <span className="text-sm font-black text-emerald-950 block font-mono mt-0.5">
+                    {(selectedContractView.materials || []).reduce((s, m) => s + (Number(m.remainQty) !== undefined ? Number(m.remainQty) : Math.max(0, (Number(m.orderQty) || 0) - (Number(m.consumedQty) || 0))), 0).toLocaleString()}
+                  </span>
+                  <span className="text-[9px] text-emerald-700 font-bold">Live Remaining Quota</span>
+                </div>
+              </div>
+
+              {/* Material Items Breakdown Matrix */}
+              <div className="space-y-3">
+                <h4 className="text-xs font-black uppercase font-mono tracking-wider text-slate-950 flex items-center gap-1.5">
+                  <Package className="w-4 h-4 text-[#F97316]" /> Contract Materials & Quota Breakdown
+                </h4>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {(selectedContractView.materials || []).map((m, idx) => {
+                    const pct = m.orderQty > 0 ? Math.min(100, Math.round(((m.consumedQty || 0) / m.orderQty) * 100)) : 0;
+                    return (
+                      <div key={idx} className="bento-card p-4 bg-white border-2 border-slate-950 shadow-[2px_2px_0px_#000] space-y-2">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <span className="text-xs font-black text-slate-950 block">{m.materialName}</span>
+                            {m.materialCode && <span className="text-[10px] text-slate-500 font-mono block">Code: {m.materialCode}</span>}
+                          </div>
+                          <span className="text-xs font-mono font-black text-[#F97316]">{pct}% fulfilled</span>
+                        </div>
+                        {/* Progress Bar */}
+                        <div className="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden border border-slate-300">
+                          <div 
+                            className={`h-full transition-all duration-300 ${pct >= 100 ? 'bg-emerald-500' : 'bg-[#F97316]'}`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <div className="grid grid-cols-3 text-[11px] font-mono pt-1 text-center divide-x divide-slate-200">
+                          <div>
+                            <span className="text-[9px] text-slate-400 block uppercase font-bold">Order</span>
+                            <span className="font-black text-slate-900">{m.orderQty.toLocaleString()} {m.unit}</span>
+                          </div>
+                          <div>
+                            <span className="text-[9px] text-blue-500 block uppercase font-bold">Consumed</span>
+                            <span className="font-black text-blue-700">{(m.consumedQty || 0).toLocaleString()} {m.unit}</span>
+                          </div>
+                          <div>
+                            <span className="text-[9px] text-emerald-500 block uppercase font-bold">Remaining</span>
+                            <span className="font-black text-emerald-700">{(m.remainQty !== undefined ? m.remainQty : Math.max(0, m.orderQty - (m.consumedQty || 0))).toLocaleString()} {m.unit}</span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Linked Weighment Transactions */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h4 className="text-xs font-black uppercase font-mono tracking-wider text-slate-950 flex items-center gap-1.5">
+                    <Scale className="w-4 h-4 text-blue-600" /> Linked Weighbridge Tickets ({contractTransactions.length})
+                  </h4>
+                  <span className="text-[10px] text-slate-500 font-bold uppercase">
+                    Automatically logged via Weighing Terminal
+                  </span>
+                </div>
+
+                {loadingContractTx ? (
+                  <div className="p-8 text-center text-xs font-bold text-slate-500 font-mono flex items-center justify-center gap-2">
+                    <RefreshCw className="w-4 h-4 animate-spin text-[#F97316]" /> Loading contract tickets...
+                  </div>
+                ) : contractTransactions.length === 0 ? (
+                  <div className="p-8 text-center bg-slate-50 border-2 border-dashed border-slate-300 rounded-xl text-xs text-slate-500 font-bold">
+                    No weighbridge tickets have been recorded against Contract {selectedContractView.contractCode} yet.
+                    <p className="text-[10px] text-slate-400 mt-1">Select this contract when creating a weighment in the Weighing Terminal to link tickets.</p>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto border-2 border-slate-950 rounded-xl">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead className="bg-slate-100 border-b-2 border-slate-950 font-black text-slate-900 uppercase font-mono text-[10px]">
+                        <tr>
+                          <th className="py-2.5 px-3">Ticket No</th>
+                          <th className="py-2.5 px-3">Date / Time</th>
+                          <th className="py-2.5 px-3">Vehicle</th>
+                          <th className="py-2.5 px-3">Material</th>
+                          <th className="py-2.5 px-3">Gross / Tare</th>
+                          <th className="py-2.5 px-3">Net Weight</th>
+                          <th className="py-2.5 px-3">Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 font-mono font-bold">
+                        {contractTransactions.map((tx: any) => (
+                          <tr key={tx.id} className="hover:bg-slate-50">
+                            <td className="py-2.5 px-3 font-black text-slate-950">{tx.transactionNo}</td>
+                            <td className="py-2.5 px-3 text-slate-600 text-[11px]">{new Date(tx.firstWeightTime).toLocaleDateString()} {new Date(tx.firstWeightTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td>
+                            <td className="py-2.5 px-3 font-black text-slate-950 font-sans">{tx.vehicleNumber}</td>
+                            <td className="py-2.5 px-3 text-slate-800 font-sans">{tx.materialName}</td>
+                            <td className="py-2.5 px-3 text-slate-600 text-[11px]">
+                              {tx.grossWeight ? `${tx.grossWeight.toLocaleString()} kg` : '-'} / {tx.tareWeight ? `${tx.tareWeight.toLocaleString()} kg` : '-'}
+                            </td>
+                            <td className="py-2.5 px-3 font-black text-emerald-700 font-mono">
+                              {tx.netWeight ? `${tx.netWeight.toLocaleString()} kg` : '-'}
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded ${
+                                tx.status === 'Completed' ? 'bg-emerald-100 text-emerald-900 border border-emerald-300' : 'bg-amber-100 text-amber-900 border border-amber-300'
+                              }`}>
+                                {tx.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="bg-slate-100 px-6 py-3.5 border-t-2 border-slate-950 flex items-center justify-between shrink-0">
+              <span className="text-[11px] text-slate-600 font-mono font-bold">
+                Contract Ledger Status: <strong className="text-slate-950">{selectedContractView.status}</strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedContractView(null)}
+                className="px-4 py-2 bg-slate-950 text-white rounded-lg text-xs font-black uppercase font-mono shadow-[2px_2px_0px_#000] hover:bg-slate-800 active:translate-y-[1px] active:shadow-none"
+              >
+                Close Ledger
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -2,11 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { 
   Play, Radio, Search, ShieldCheck, Check, AlertTriangle, RefreshCw, Layers,
   Camera, FileText, Printer, ChevronRight, User, Trash2, ShieldAlert, BadgeInfo, Sliders, GitBranch,
-  Pencil, Lock
+  Pencil, Lock, ScrollText, Package
 } from 'lucide-react';
 import { api } from '../utils/api';
 import { 
-  Vehicle, Customer, Material, Transporter, Driver, Source, Destination,
+  Vehicle, Customer, Material, Transporter, Driver, Source, Destination, Contract,
   WeighmentTransaction, WeighingControllerSettings, UserDefinedFieldConfig,
   WeighingProcessConfig, DEFAULT_WEIGHING_PROCESSES, WeighingProcessName
 } from '../types';
@@ -22,6 +22,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
   // Master Registries (loaded for dropdowns)
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [contracts, setContracts] = useState<Contract[]>([]);
   const [materials, setMaterials] = useState<Material[]>([]);
   const [transporters, setTransporters] = useState<Transporter[]>([]);
   const [drivers, setDrivers] = useState<Driver[]>([]);
@@ -39,6 +40,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
   const [rfidTagSearch, setRfidTagSearch] = useState('');
   const [vehicleNumber, setVehicleNumber] = useState('');
   const [selectedCustomerId, setSelectedCustomerId] = useState('');
+  const [selectedContractId, setSelectedContractId] = useState('');
   const [selectedMaterialId, setSelectedMaterialId] = useState('');
   const [selectedTransporterId, setSelectedTransporterId] = useState('');
   const [selectedDriverId, setSelectedDriverId] = useState('');
@@ -141,7 +143,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
   // Synchronize master datasets
   const syncMasters = async () => {
     try {
-      const [v, c, m, t, d, p, settings, sysSettings, allTxs, srcList, dstList] = await Promise.all([
+      const [v, c, m, t, d, p, settings, sysSettings, allTxs, srcList, dstList, cntList] = await Promise.all([
         api.getVehicles(),
         api.getCustomers(),
         api.getMaterials(),
@@ -152,10 +154,12 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
         api.getSystemSettings(),
         api.getTransactions(),
         api.getSources(),
-        api.getDestinations()
+        api.getDestinations(),
+        api.getContracts()
       ]);
       setVehicles(v.filter(x => x.status === 'Active'));
       setCustomers(c.filter(x => x.status === 'Active'));
+      setContracts(cntList.filter(x => x.status === 'Active'));
       setMaterials(m.filter(x => x.status === 'Active'));
       setTransporters(t.filter(x => x.status === 'Active'));
       setDrivers(d.filter(x => x.status === 'Active'));
@@ -354,6 +358,8 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
 
     if (tx.entryImagePath) setLiveEntrySnapshot(tx.entryImagePath);
     if (tx.exitImagePath) setLiveExitSnapshot(tx.exitImagePath);
+    if (tx.contractId) setSelectedContractId(tx.contractId);
+    else setSelectedContractId('');
 
     setSuccessMessage(`Loaded standard ticket ${tx.transactionNo} for vehicle second weighment`);
     setTimeout(() => setSuccessMessage(''), 4000);
@@ -369,6 +375,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
     const custObj = customers.find(c => c.id === selectedCustomerId);
     const matObj = materials.find(m => m.id === selectedMaterialId);
     const transObj = transporters.find(t => t.id === selectedTransporterId);
+    const cntObj = contracts.find(cnt => cnt.id === selectedContractId || cnt.contractCode === selectedContractId);
 
     setLoading(true);
     setValidationError('');
@@ -381,6 +388,8 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
         transporterName: transObj ? transObj.transporterName : (activePendingTx.transporterName || ''),
         driverName: selectedDriverId || activePendingTx.driverName || '',
         weighingProcess: selectedProcess,
+        contractId: cntObj ? cntObj.id : (selectedContractId ? selectedContractId : undefined),
+        contractCode: cntObj ? cntObj.contractCode : undefined,
         source: source || undefined,
         destination: destination || undefined,
         remarks: remarks || undefined,
@@ -405,6 +414,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
     setVehicleNumber('');
     setRfidTagSearch('');
     setSelectedCustomerId('');
+    setSelectedContractId('');
     setSelectedMaterialId('');
     setSelectedTransporterId('');
     setSelectedDriverId('');
@@ -546,6 +556,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
       const customerObj = customers.find(c => c.id === selectedCustomerId);
       const materialObj = materials.find(m => m.id === selectedMaterialId);
       const transporterObj = transporters.find(t => t.id === selectedTransporterId);
+      const contractObj = contracts.find(cnt => cnt.id === selectedContractId || cnt.contractCode === selectedContractId);
 
       // Driver can be string or ID
       const driverObj = drivers.find(d => d.id === selectedDriverId || d.driverName === selectedDriverId);
@@ -561,6 +572,8 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
         driverName: driverNameText || '',
         processType,
         weighingProcess: selectedProcess,
+        contractId: contractObj ? contractObj.id : (selectedContractId ? selectedContractId : undefined),
+        contractCode: contractObj ? contractObj.contractCode : undefined,
         capturedWeight: liveWeight,
         remarks: selectedProcess === 'Tare Update' 
           ? (remarks ? `${remarks} (Tare calibrated to ${liveWeight.toLocaleString()} kg)` : `Tare calibrated to ${liveWeight.toLocaleString()} kg`)
@@ -999,10 +1012,141 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                       sublabel: `${c.customerCode} • [${(c.companyType || 'Customer').toUpperCase()}]` 
                     }))}
                     value={selectedCustomerId}
-                    onChange={setSelectedCustomerId}
+                    onChange={(val) => {
+                      setSelectedCustomerId(val);
+                      // If selected contract does not belong to this company, clear contract
+                      if (selectedContractId) {
+                        const cnt = contracts.find(c => c.id === selectedContractId);
+                        if (cnt && cnt.companyId && cnt.companyId !== val) {
+                          setSelectedContractId('');
+                        }
+                      }
+                    }}
                     placeholder="SEARCH COMPANY (CUSTOMER / SUPPLIER)..."
                   />
                 </div>
+              </div>
+
+              {/* Commercial Contract / Quota Tracking */}
+              <div>
+                <div className="flex items-center justify-between">
+                  <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono flex items-center gap-1.5">
+                    <ScrollText className="w-3.5 h-3.5 text-[#F97316]" />
+                    Contract Master (Quota Tracking)
+                  </label>
+                  {selectedContractId && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedContractId('')}
+                      className="text-[10px] font-bold text-rose-600 hover:underline"
+                    >
+                      Clear Contract
+                    </button>
+                  )}
+                </div>
+                <div className="mt-1">
+                  <SearchableSelect
+                    options={[
+                      { value: '', label: '-- None (Ad-hoc Dispatch / Receipt) --' },
+                      ...contracts
+                        .filter(cnt => !selectedCustomerId || cnt.companyId === selectedCustomerId)
+                        .map(cnt => ({
+                          value: cnt.id,
+                          label: `${cnt.contractCode} • ${cnt.contractTitle}`,
+                          sublabel: `${cnt.companyName} [${cnt.contractType}] • ${(cnt.materials || []).map(m => `${m.materialName} (${m.remainQty !== undefined ? m.remainQty : m.orderQty} ${m.unit})`).join(', ')}`
+                        }))
+                    ]}
+                    value={selectedContractId}
+                    onChange={(val) => {
+                      setSelectedContractId(val);
+                      const picked = contracts.find(c => c.id === val);
+                      if (picked) {
+                        if (picked.companyId && (!selectedCustomerId || selectedCustomerId !== picked.companyId)) {
+                          setSelectedCustomerId(picked.companyId);
+                        }
+                        if (picked.materials && picked.materials.length === 1) {
+                          const singleMat = materials.find(m => m.id === picked.materials[0].materialId || m.materialName.toLowerCase() === picked.materials[0].materialName.toLowerCase());
+                          if (singleMat) setSelectedMaterialId(singleMat.id);
+                        }
+                      }
+                    }}
+                    placeholder="LINK CONTRACT (e.g. CNT-2026-001)..."
+                  />
+                </div>
+
+                {/* Contract Live Quota HUD Widget */}
+                {(() => {
+                  const activeContract = contracts.find(c => c.id === selectedContractId);
+                  if (!activeContract) return null;
+                  return (
+                    <div className="mt-2 p-3 bg-amber-50/70 border-2 border-slate-900 rounded-xl space-y-2.5 shadow-[2px_2px_0px_#000]">
+                      <div className="flex items-center justify-between text-[11px] font-mono">
+                        <span className="font-black text-slate-900 flex items-center gap-1.5">
+                          <ScrollText className="w-3.5 h-3.5 text-[#F97316]" /> {activeContract.contractCode}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded border ${
+                            activeContract.contractType === 'Sales' ? 'bg-blue-100 text-blue-900 border-blue-300' : 'bg-purple-100 text-purple-900 border-purple-300'
+                          }`}>
+                            {activeContract.contractType}
+                          </span>
+                          <span className="text-[9px] text-slate-500 font-bold">
+                            Valid to {activeContract.endDate || 'N/A'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <span className="text-[9px] font-black text-slate-500 uppercase tracking-wider block font-mono">
+                          Live Quota Balances:
+                        </span>
+                        <div className="grid grid-cols-1 gap-1.5">
+                          {(activeContract.materials || []).map((m, idx) => {
+                            const isCurrentMat = materials.some(mat => mat.id === selectedMaterialId && (mat.id === m.materialId || mat.materialName.toLowerCase() === m.materialName.toLowerCase()));
+                            const pct = m.orderQty > 0 ? Math.min(100, Math.round(((m.consumedQty || 0) / m.orderQty) * 100)) : 0;
+                            const remain = m.remainQty !== undefined ? m.remainQty : Math.max(0, m.orderQty - (m.consumedQty || 0));
+
+                            return (
+                              <div 
+                                key={idx}
+                                onClick={() => {
+                                  const match = materials.find(mat => mat.id === m.materialId || mat.materialName.toLowerCase() === m.materialName.toLowerCase());
+                                  if (match) setSelectedMaterialId(match.id);
+                                }}
+                                className={`p-2 rounded-lg border cursor-pointer transition-all ${
+                                  isCurrentMat 
+                                    ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-400/50' 
+                                    : 'bg-white border-slate-300 hover:border-slate-500'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between text-[10px] font-bold">
+                                  <span className="flex items-center gap-1 text-slate-900">
+                                    <Package className="w-3 h-3 text-slate-600" />
+                                    {m.materialName}
+                                    {isCurrentMat && <span className="text-[8px] bg-emerald-600 text-white font-black px-1.5 py-0.2 rounded uppercase">Selected</span>}
+                                  </span>
+                                  <span className="font-mono text-slate-600 font-bold">
+                                    {remain.toLocaleString()} {m.unit} left
+                                  </span>
+                                </div>
+                                <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden mt-1">
+                                  <div 
+                                    className={`h-full ${pct >= 100 ? 'bg-rose-500' : isCurrentMat ? 'bg-emerald-500' : 'bg-[#F97316]'}`}
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                                <div className="flex justify-between text-[8px] font-mono text-slate-400 mt-0.5">
+                                  <span>Order: {m.orderQty.toLocaleString()} {m.unit}</span>
+                                  <span>Consumed: {(m.consumedQty || 0).toLocaleString()} {m.unit} ({pct}%)</span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Material Classification */}
@@ -1010,7 +1154,31 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                 <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Material Cargo Type *</label>
                 <div className="mt-1">
                   <SearchableSelect
-                    options={materials.map(m => ({ value: m.id, label: `${m.materialName} (${m.unit})`, sublabel: m.materialCode }))}
+                    options={(() => {
+                      const activeContract = contracts.find(c => c.id === selectedContractId);
+                      if (activeContract && activeContract.materials && activeContract.materials.length > 0) {
+                        const contractMatNames = activeContract.materials.map(m => m.materialName.toLowerCase());
+                        const inContract = materials.filter(m => contractMatNames.includes(m.materialName.toLowerCase()));
+                        const others = materials.filter(m => !contractMatNames.includes(m.materialName.toLowerCase()));
+                        return [
+                          ...inContract.map(m => {
+                            const cItem = activeContract.materials.find(x => x.materialName.toLowerCase() === m.materialName.toLowerCase());
+                            const rem = cItem ? (cItem.remainQty !== undefined ? cItem.remainQty : cItem.orderQty - (cItem.consumedQty || 0)) : null;
+                            return {
+                              value: m.id,
+                              label: `★ ${m.materialName} (${m.unit})`,
+                              sublabel: `${m.materialCode} • Contract Quota: ${rem !== null ? rem.toLocaleString() : '-'} ${m.unit} left`
+                            };
+                          }),
+                          ...others.map(m => ({
+                            value: m.id,
+                            label: `${m.materialName} (${m.unit})`,
+                            sublabel: m.materialCode
+                          }))
+                        ];
+                      }
+                      return materials.map(m => ({ value: m.id, label: `${m.materialName} (${m.unit})`, sublabel: m.materialCode }));
+                    })()}
                     value={selectedMaterialId}
                     onChange={setSelectedMaterialId}
                     placeholder="SEARCH MATERIAL CARGO..."
@@ -1274,7 +1442,14 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                 >
                   <div className="absolute top-0 right-0 h-full w-1.5 bg-[#F97316]"></div>
                   <div className="flex justify-between items-center">
-                    <span className="font-mono font-black text-slate-900">{tx.vehicleNumber}</span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono font-black text-slate-900">{tx.vehicleNumber}</span>
+                      {tx.contractCode && (
+                        <span className="text-[9px] font-mono font-black bg-blue-100 text-blue-900 border border-blue-300 px-1 py-0.2 rounded">
+                          {tx.contractCode}
+                        </span>
+                      )}
+                    </div>
                     <span className="text-[10px] font-mono font-bold text-slate-400">{tx.transactionNo}</span>
                   </div>
 

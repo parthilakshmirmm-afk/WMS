@@ -78,7 +78,7 @@ export default function Sidebar({
         {filteredMenuItems.map((item) => {
           const IconComponent = item.icon;
           const isActive = currentView === item.id || 
-            (item.id === 'master_data' && ['vehicles', 'customers', 'materials', 'transporters', 'drivers'].includes(currentView));
+            (item.id === 'master_data' && ['vehicles', 'customers', 'contracts', 'materials', 'transporters', 'drivers', 'sources', 'destinations'].includes(currentView));
           
           return (
             <button

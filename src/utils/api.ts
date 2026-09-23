@@ -136,6 +136,14 @@ export const api = {
   updateDestination: (id: string, body: any) => request<any>(`/api/destinations/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   deleteDestination: (id: string) => request<any>(`/api/destinations/${id}`, { method: 'DELETE' }),
 
+  // Contracts Master
+  getContracts: () => request<any[]>('/api/contracts'),
+  getContractById: (id: string) => request<any>(`/api/contracts/${id}`),
+  addContract: (body: any) => request<any>('/api/contracts', { method: 'POST', body: JSON.stringify(body) }),
+  updateContract: (id: string, body: any) => request<any>(`/api/contracts/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  deleteContract: (id: string) => request<any>(`/api/contracts/${id}`, { method: 'DELETE' }),
+  getContractTransactions: (id: string) => request<any[]>(`/api/contracts/${id}/transactions`),
+
   // RFID lookup
   lookupRFID: (tag: string) => request<any>(`/api/rfid/lookup/${encodeURIComponent(tag)}`),
 

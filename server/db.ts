@@ -5,7 +5,7 @@ import {
   User, Role, Vehicle, Customer, Material, Transporter, Driver, Source, Destination,
   WeighmentTransaction, WeighingControllerSettings, SystemSettings, AuditLog,
   CameraConfig, CCTVSettings, DEFAULT_WEIGHING_PROCESSES, EmailDispatchLog, DEFAULT_EMAIL_SETTINGS,
-  WhatsAppSettings, DEFAULT_WHATSAPP_SETTINGS
+  WhatsAppSettings, DEFAULT_WHATSAPP_SETTINGS, Contract, ContractMaterial, ContractStatus, ContractType
 } from '../src/types';
 
 const DATA_DIR = path.join(process.cwd(), 'data');
@@ -31,6 +31,7 @@ interface DBState {
   drivers: Driver[];
   sources: Source[];
   destinations: Destination[];
+  contracts: Contract[];
   weighment_transactions: WeighmentTransaction[];
   weighing_controller_settings: WeighingControllerSettings;
   cctv_settings: CCTVSettings;
@@ -48,6 +49,7 @@ const DEFAULT_STATE: DBState = {
       privileges: [
         'view_dashboard', 'manage_vehicles', 'manage_customers', 'manage_materials',
         'manage_transporters', 'manage_drivers', 'manage_sources', 'manage_destinations',
+        'manage_contracts',
         'create_transaction', 'edit_transaction', 'delete_transaction', 'view_reports',
         'export_reports', 'change_settings', 'manage_users'
       ]
@@ -59,6 +61,7 @@ const DEFAULT_STATE: DBState = {
       privileges: [
         'view_dashboard', 'manage_vehicles', 'manage_customers', 'manage_materials',
         'manage_transporters', 'manage_drivers', 'manage_sources', 'manage_destinations',
+        'manage_contracts',
         'create_transaction', 'edit_transaction', 'view_reports', 'export_reports'
       ]
     },
@@ -141,6 +144,8 @@ const DEFAULT_STATE: DBState = {
       status: 'Completed',
       operatorName: 'operator',
       remarks: 'Delivered in full',
+      contractId: 'cnt_1',
+      contractCode: 'CNT-2026-001',
       entryImagePath: '/assets/mocks/cctv_entry_1.jpg',
       exitImagePath: '/assets/mocks/cctv_exit_1.jpg'
     },
@@ -288,7 +293,113 @@ const DEFAULT_STATE: DBState = {
     { id: 'log_2', timestamp: '2026-07-06T09:15:00.000Z', username: 'operator', role: 'Operator', action: 'Weighment First Weight', module: 'Weighment', details: 'First weight (24500 kg) captured for MH-12-PQ-9876.' },
     { id: 'log_3', timestamp: '2026-07-06T10:30:00.000Z', username: 'operator', role: 'Operator', action: 'Weighment Second Weight', module: 'Weighment', details: 'Completed transaction WB-20260706-001 with net weight 16000 kg.' }
   ],
-  email_logs: []
+  email_logs: [],
+  contracts: [
+    {
+      id: 'cnt_1',
+      contractCode: 'CNT-2026-001',
+      contractTitle: 'Annual Clinker & Coal Supply Agreement',
+      contractType: 'Sales',
+      companyId: 'c1',
+      companyName: 'UltraTech Cement Ltd',
+      companyType: 'Customer',
+      startDate: '2026-01-01',
+      endDate: '2026-12-31',
+      status: 'Active',
+      materials: [
+        {
+          materialId: 'm1',
+          materialCode: 'MAT-COAL',
+          materialName: 'Coking Coal',
+          unit: 'MT',
+          orderQty: 5000,
+          consumedQty: 16,
+          remainQty: 4984,
+          unitPrice: 8500
+        },
+        {
+          materialId: 'm3',
+          materialCode: 'MAT-CEM',
+          materialName: 'Portland Cement (OPC 53)',
+          unit: 'Bags',
+          orderQty: 20000,
+          consumedQty: 0,
+          remainQty: 20000,
+          unitPrice: 380
+        }
+      ],
+      totalOrderQty: 25000,
+      totalConsumedQty: 16,
+      totalRemainQty: 24984,
+      remarks: 'Priority dispatch contract with UltraTech manufacturing division.'
+    },
+    {
+      id: 'cnt_2',
+      contractCode: 'CNT-2026-002',
+      contractTitle: 'High-Grade Iron Ore Inbound Procurement',
+      contractType: 'Purchase',
+      companyId: 'c3',
+      companyName: 'JSW Steel Energy',
+      companyType: 'Supplier',
+      startDate: '2026-03-01',
+      endDate: '2026-09-30',
+      status: 'Active',
+      materials: [
+        {
+          materialId: 'm2',
+          materialCode: 'MAT-IRON',
+          materialName: 'Iron Ore Fine',
+          unit: 'MT',
+          orderQty: 8000,
+          consumedQty: 0,
+          remainQty: 8000,
+          unitPrice: 4200
+        },
+        {
+          materialId: 'm4',
+          materialCode: 'MAT-SAND',
+          materialName: 'River Sand',
+          unit: 'MT',
+          orderQty: 3000,
+          consumedQty: 0,
+          remainQty: 3000,
+          unitPrice: 1200
+        }
+      ],
+      totalOrderQty: 11000,
+      totalConsumedQty: 0,
+      totalRemainQty: 11000,
+      remarks: 'Raw material procurement for blast furnace operations.'
+    },
+    {
+      id: 'cnt_3',
+      contractCode: 'CNT-2026-003',
+      contractTitle: 'Spot Commercial Sales Contract',
+      contractType: 'Sales',
+      companyId: 'c2',
+      companyName: 'Tata Steel Works',
+      companyType: 'Customer',
+      startDate: '2026-06-01',
+      endDate: '2026-08-31',
+      status: 'Active',
+      materials: [
+        {
+          materialId: 'm1',
+          materialCode: 'MAT-COAL',
+          materialName: 'Coking Coal',
+          unit: 'MT',
+          orderQty: 2500,
+          consumedQty: 0,
+          remainQty: 2500,
+          unitPrice: 8650
+        }
+      ],
+      totalOrderQty: 2500,
+      totalConsumedQty: 0,
+      totalRemainQty: 2500,
+      remarks: 'Quarterly supplemental coal dispatch contract.'
+    }
+  ]
 };
 
 const JSON_DB_PATH = path.join(DATA_DIR, 'weighbridge_db.json');
@@ -357,6 +468,7 @@ function loadInitialState(): DBState {
         drivers: Array.isArray(parsed.drivers) ? parsed.drivers : DEFAULT_STATE.drivers,
         sources: Array.isArray(parsed.sources) ? parsed.sources : DEFAULT_STATE.sources,
         destinations: Array.isArray(parsed.destinations) ? parsed.destinations : DEFAULT_STATE.destinations,
+        contracts: Array.isArray(parsed.contracts) && parsed.contracts.length > 0 ? parsed.contracts : DEFAULT_STATE.contracts,
         weighment_transactions: Array.isArray(parsed.weighment_transactions) ? parsed.weighment_transactions : DEFAULT_STATE.weighment_transactions,
         email_logs: Array.isArray(parsed.email_logs) ? parsed.email_logs : [],
         system_settings: {
@@ -1010,6 +1122,19 @@ export class DB {
 
     try {
       if (isMySQL) {
+        await this.run(`ALTER TABLE weighment_transactions ADD COLUMN contractId VARCHAR(50) NULL`);
+        await this.run(`ALTER TABLE weighment_transactions ADD COLUMN contractCode VARCHAR(50) NULL`);
+      } else {
+        await this.run(`ALTER TABLE weighment_transactions ADD COLUMN contractId TEXT NULL`);
+        await this.run(`ALTER TABLE weighment_transactions ADD COLUMN contractCode TEXT NULL`);
+      }
+      console.log(`[Migration] Columns "contractId" & "contractCode" added to weighment_transactions.`);
+    } catch (err) {
+      // Already exists
+    }
+
+    try {
+      if (isMySQL) {
         await this.run(`ALTER TABLE customers ADD COLUMN companyType VARCHAR(50) DEFAULT 'Customer'`);
       } else {
         await this.run(`ALTER TABLE customers ADD COLUMN companyType TEXT DEFAULT 'Customer'`);
@@ -1561,6 +1686,198 @@ export class DB {
     }).catch(() => {});
   }
 
+  // --- Contracts DB Access & Dynamic Real-Time Consumption Engine ---
+  public static recalculateContractConsumption(contractId?: string) {
+    const contracts = cachedState.contracts || [];
+    const txs = cachedState.weighment_transactions || [];
+
+    const targetContracts = contractId 
+      ? contracts.filter(c => c.id === contractId || c.contractCode.toLowerCase() === contractId.toLowerCase()) 
+      : contracts;
+
+    for (const contract of targetContracts) {
+      if (!Array.isArray(contract.materials)) {
+        contract.materials = [];
+        continue;
+      }
+
+      // Find all completed non-cancelled transactions linking to this contract
+      const contractTxs = txs.filter(t => 
+        !t.isCancelled &&
+        t.status === 'Completed' &&
+        (
+          t.contractId === contract.id ||
+          (t.contractCode && t.contractCode.toLowerCase() === contract.contractCode.toLowerCase())
+        )
+      );
+
+      for (const mat of contract.materials) {
+        const matTxs = contractTxs.filter(t => {
+          const tMat = (t.materialName || '').toLowerCase().trim();
+          const cMat = (mat.materialName || '').toLowerCase().trim();
+          const cCode = (mat.materialCode || '').toLowerCase().trim();
+          return tMat === cMat || (cCode && (tMat.includes(cCode) || cMat.includes(tMat)));
+        });
+
+        const totalConsumed = matTxs.reduce((sum, t) => sum + this.convertKgToUnit(t.netWeight || 0, mat.unit), 0);
+        mat.consumedQty = Number(totalConsumed.toFixed(2));
+        mat.remainQty = Math.max(0, Number((Number(mat.orderQty) - mat.consumedQty).toFixed(2)));
+      }
+
+      contract.totalOrderQty = Number(contract.materials.reduce((s, m) => s + (Number(m.orderQty) || 0), 0).toFixed(2));
+      contract.totalConsumedQty = Number(contract.materials.reduce((s, m) => s + (Number(m.consumedQty) || 0), 0).toFixed(2));
+      contract.totalRemainQty = Math.max(0, Number((contract.totalOrderQty - contract.totalConsumedQty).toFixed(2)));
+
+      // Auto update status if fully consumed
+      if (contract.totalRemainQty === 0 && contract.totalOrderQty > 0 && contract.status === 'Active') {
+        contract.status = 'Completed';
+      }
+    }
+  }
+
+  public static convertKgToUnit(kg: number, unit: string): number {
+    const u = (unit || '').toLowerCase().trim();
+    if (u === 'mt' || u === 'tons' || u === 'ton' || u === 't') {
+      return Number((kg / 1000).toFixed(3));
+    }
+    if (u === 'bags' || u === 'bag') {
+      return Math.round(kg / 50); // standard 50kg bag
+    }
+    return Number(kg.toFixed(2));
+  }
+
+  public static getContracts(): Contract[] {
+    this.recalculateContractConsumption();
+    return cachedState.contracts || [];
+  }
+
+  public static getContractById(idOrCode: string): Contract | undefined {
+    this.recalculateContractConsumption(idOrCode);
+    const contracts = cachedState.contracts || [];
+    return contracts.find(c => c.id === idOrCode || c.contractCode.toLowerCase() === idOrCode.toLowerCase());
+  }
+
+  public static saveContracts(contracts: Contract[]) {
+    cachedState.contracts = contracts;
+    this.recalculateContractConsumption();
+    persistJsonSync();
+  }
+
+  public static addContract(contractData: Partial<Contract>): Contract {
+    const contracts = cachedState.contracts || [];
+    const id = contractData.id || `cnt_${Date.now()}`;
+    const now = new Date().toISOString();
+
+    const materials: ContractMaterial[] = (contractData.materials || []).map(m => {
+      const orderQty = Number(m.orderQty) || 0;
+      const consumedQty = Number(m.consumedQty) || 0;
+      return {
+        materialId: m.materialId || '',
+        materialCode: m.materialCode || '',
+        materialName: m.materialName || '',
+        unit: m.unit || 'MT',
+        orderQty,
+        consumedQty,
+        remainQty: Math.max(0, Number((orderQty - consumedQty).toFixed(2))),
+        unitPrice: m.unitPrice ? Number(m.unitPrice) : undefined
+      };
+    });
+
+    const totalOrderQty = Number(materials.reduce((s, m) => s + m.orderQty, 0).toFixed(2));
+    const totalConsumedQty = Number(materials.reduce((s, m) => s + m.consumedQty, 0).toFixed(2));
+    const totalRemainQty = Math.max(0, Number((totalOrderQty - totalConsumedQty).toFixed(2)));
+
+    const newContract: Contract = {
+      id,
+      contractCode: (contractData.contractCode || `CNT-${Date.now()}`).toUpperCase().trim(),
+      contractTitle: contractData.contractTitle || 'Contract Agreement',
+      contractType: contractData.contractType || 'Sales',
+      companyId: contractData.companyId || '',
+      companyName: contractData.companyName || '',
+      companyType: contractData.companyType || (contractData.contractType === 'Purchase' ? 'Supplier' : 'Customer'),
+      startDate: contractData.startDate || now.slice(0, 10),
+      endDate: contractData.endDate || new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10),
+      status: contractData.status || 'Active',
+      materials,
+      totalOrderQty,
+      totalConsumedQty,
+      totalRemainQty,
+      remarks: contractData.remarks || '',
+      createdAt: now,
+      updatedAt: now
+    };
+
+    contracts.push(newContract);
+    this.saveContracts(contracts);
+    return newContract;
+  }
+
+  public static updateContract(id: string, updates: Partial<Contract>): Contract | undefined {
+    const contracts = cachedState.contracts || [];
+    const idx = contracts.findIndex(c => c.id === id || c.contractCode.toLowerCase() === id.toLowerCase());
+    if (idx === -1) return undefined;
+
+    const current = contracts[idx];
+    const materials: ContractMaterial[] = updates.materials 
+      ? updates.materials.map(m => {
+          const orderQty = Number(m.orderQty) || 0;
+          const consumedQty = Number(m.consumedQty) || 0;
+          return {
+            materialId: m.materialId || '',
+            materialCode: m.materialCode || '',
+            materialName: m.materialName || '',
+            unit: m.unit || 'MT',
+            orderQty,
+            consumedQty,
+            remainQty: Math.max(0, Number((orderQty - consumedQty).toFixed(2))),
+            unitPrice: m.unitPrice ? Number(m.unitPrice) : undefined
+          };
+        })
+      : current.materials;
+
+    const totalOrderQty = Number(materials.reduce((s, m) => s + m.orderQty, 0).toFixed(2));
+    const totalConsumedQty = Number(materials.reduce((s, m) => s + m.consumedQty, 0).toFixed(2));
+    const totalRemainQty = Math.max(0, Number((totalOrderQty - totalConsumedQty).toFixed(2)));
+
+    const updated: Contract = {
+      ...current,
+      ...updates,
+      id: current.id, // Immutable ID
+      materials,
+      totalOrderQty,
+      totalConsumedQty,
+      totalRemainQty,
+      updatedAt: new Date().toISOString()
+    };
+
+    contracts[idx] = updated;
+    this.saveContracts(contracts);
+    return updated;
+  }
+
+  public static deleteContract(id: string): boolean {
+    const contracts = cachedState.contracts || [];
+    const initialLen = contracts.length;
+    cachedState.contracts = contracts.filter(c => c.id !== id && c.contractCode.toLowerCase() !== id.toLowerCase());
+    if (cachedState.contracts.length !== initialLen) {
+      persistJsonSync();
+      return true;
+    }
+    return false;
+  }
+
+  public static getContractTransactions(contractIdOrCode: string): WeighmentTransaction[] {
+    const txs = cachedState.weighment_transactions || [];
+    const contract = this.getContractById(contractIdOrCode);
+    const targetCode = contract ? contract.contractCode.toLowerCase() : contractIdOrCode.toLowerCase();
+    const targetId = contract ? contract.id : contractIdOrCode;
+
+    return txs.filter(t => 
+      t.contractId === targetId ||
+      (t.contractCode && t.contractCode.toLowerCase() === targetCode)
+    );
+  }
+
   // --- Weighment Transactions DB Access ---
   public static getTransactions() {
     return cachedState.weighment_transactions;
@@ -1568,11 +1885,12 @@ export class DB {
 
   public static saveTransactions(txs: WeighmentTransaction[]) {
     cachedState.weighment_transactions = txs;
+    this.recalculateContractConsumption();
     persistJsonSync();
     this.run('DELETE FROM weighment_transactions').then(() => {
       for (const item of txs) {
-        this.run(`INSERT INTO weighment_transactions (id, transactionNo, vehicleNumber, rfidTag, customerName, materialName, transporterName, driverName, processType, weighingProcess, firstWeight, secondWeight, netWeight, firstWeightTime, secondWeightTime, status, operatorName, remarks, entryImagePath, exitImagePath, isCancelled, cancelReason, source, destination, udf1, udf2, udf3, udf4, udf5, udf6, udf7) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
-          [item.id, item.transactionNo, item.vehicleNumber, item.rfidTag || null, item.customerName, item.materialName, item.transporterName, item.driverName, item.processType, item.weighingProcess || item.processType || 'Standard', item.firstWeight, item.secondWeight || null, item.netWeight, item.firstWeightTime, item.secondWeightTime || null, item.status, item.operatorName, item.remarks || null, item.entryImagePath || null, item.exitImagePath || null, item.isCancelled ? 1 : 0, item.cancelReason || null, item.source || null, item.destination || null, item.udf1 || null, item.udf2 || null, item.udf3 || null, item.udf4 || null, item.udf5 || null, item.udf6 || null, item.udf7 || null]);
+        this.run(`INSERT INTO weighment_transactions (id, transactionNo, vehicleNumber, rfidTag, customerName, materialName, transporterName, driverName, processType, weighingProcess, firstWeight, secondWeight, netWeight, firstWeightTime, secondWeightTime, status, operatorName, remarks, entryImagePath, exitImagePath, isCancelled, cancelReason, source, destination, udf1, udf2, udf3, udf4, udf5, udf6, udf7, contractId, contractCode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, 
+          [item.id, item.transactionNo, item.vehicleNumber, item.rfidTag || null, item.customerName, item.materialName, item.transporterName, item.driverName, item.processType, item.weighingProcess || item.processType || 'Standard', item.firstWeight, item.secondWeight || null, item.netWeight, item.firstWeightTime, item.secondWeightTime || null, item.status, item.operatorName, item.remarks || null, item.entryImagePath || null, item.exitImagePath || null, item.isCancelled ? 1 : 0, item.cancelReason || null, item.source || null, item.destination || null, item.udf1 || null, item.udf2 || null, item.udf3 || null, item.udf4 || null, item.udf5 || null, item.udf6 || null, item.udf7 || null, item.contractId || null, item.contractCode || null]);
       }
     }).catch(() => {});
   }

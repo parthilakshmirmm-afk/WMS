@@ -99,6 +99,40 @@ export interface Destination {
   status: 'Active' | 'Inactive';
 }
 
+export type ContractType = 'Sales' | 'Purchase';
+export type ContractStatus = 'Active' | 'Completed' | 'Suspended' | 'Expired';
+
+export interface ContractMaterial {
+  materialId: string;
+  materialCode: string;
+  materialName: string;
+  unit: string;
+  orderQty: number; // Order quantity in material unit (e.g. MT, kg, Bags)
+  consumedQty: number; // Consumed so far through weighment transactions
+  remainQty: number; // Remaining quantity (orderQty - consumedQty)
+  unitPrice?: number; // Optional contract unit price/rate
+}
+
+export interface Contract {
+  id: string;
+  contractCode: string; // Unique contract code (e.g. "CNT-2026-001")
+  contractTitle: string; // Title / Description of the contract
+  contractType: ContractType; // 'Sales' (Dispatch to Customer) or 'Purchase' (Receipt from Supplier)
+  companyId?: string; // Links to Customer / Supplier master
+  companyName: string; // Customer / Supplier name
+  companyType: CompanyType; // 'Customer' | 'Supplier'
+  startDate: string; // Validity start date (YYYY-MM-DD)
+  endDate: string; // Validity end date (YYYY-MM-DD)
+  status: ContractStatus; // 'Active' | 'Completed' | 'Suspended' | 'Expired'
+  materials: ContractMaterial[]; // Multiple materials with order, consumed, and remain quantities
+  totalOrderQty: number;
+  totalConsumedQty: number;
+  totalRemainQty: number;
+  remarks?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
 export type WeighingProcessName = 
   | 'Single' 
   | 'Inbound' 
@@ -158,6 +192,8 @@ export interface WeighmentTransaction {
   source?: string;
   supplierName?: string;
   destination?: string;
+  contractId?: string;
+  contractCode?: string;
   udf1?: string;
   udf2?: string;
   udf3?: string;
@@ -290,7 +326,7 @@ export interface EmailSettings {
 }
 
 export type WhatsAppDispatchMethod = 'direct_api' | 'desktop_app' | 'browser_web';
-export type WhatsAppGatewayProvider = 'cloud_api' | 'ultramsg' | 'generic_gateway' | 'custom_webhook';
+export type WhatsAppGatewayProvider = 'direct_server' | 'cloud_api' | 'ultramsg' | 'generic_gateway' | 'custom_webhook';
 
 export interface WhatsAppSettings {
   enabled: boolean;
@@ -315,7 +351,7 @@ export interface WhatsAppSettings {
 export const DEFAULT_WHATSAPP_SETTINGS: WhatsAppSettings = {
   enabled: true,
   dispatchMethod: 'direct_api',
-  gatewayProvider: 'cloud_api',
+  gatewayProvider: 'direct_server',
   defaultPhone: '9876543210',
   optionalPhone: '',
   sendToDriverPhone: true,
@@ -387,6 +423,7 @@ export const ALL_PRIVILEGES: Privilege[] = [
   { id: 'manage_drivers', name: 'Manage Drivers', description: 'Can add, edit, or delete drivers' },
   { id: 'manage_sources', name: 'Manage Sources', description: 'Can add, edit, or delete source dispatch origins' },
   { id: 'manage_destinations', name: 'Manage Destinations', description: 'Can add, edit, or delete destination delivery points' },
+  { id: 'manage_contracts', name: 'Manage Contracts', description: 'Can add, edit, or delete customer and supplier contract orders' },
   { id: 'create_transaction', name: 'Create Weighment', description: 'Can perform weighing operations and save tickets' },
   { id: 'edit_transaction', name: 'Edit Weighment', description: 'Can edit active or pending weighment transactions' },
   { id: 'delete_transaction', name: 'Delete Weighment', description: 'Can cancel or delete completed/pending weighments' },
