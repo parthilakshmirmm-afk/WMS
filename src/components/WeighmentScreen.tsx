@@ -307,6 +307,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
     if (vehicle) {
       setRfidTagSearch(vehicle.rfidTag || '');
       setSelectedCustomerId(vehicle.defaultCustomerId || '');
+      setSelectedContractId('');
       setSelectedMaterialId(vehicle.defaultMaterialId || '');
       setSelectedTransporterId(vehicle.defaultTransporterId || '');
       
@@ -373,9 +374,27 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
       return;
     }
     const custObj = customers.find(c => c.id === selectedCustomerId);
-    const matObj = materials.find(m => m.id === selectedMaterialId);
+    let matObj = materials.find(m => m.id === selectedMaterialId);
     const transObj = transporters.find(t => t.id === selectedTransporterId);
     const cntObj = contracts.find(cnt => cnt.id === selectedContractId || cnt.contractCode === selectedContractId);
+
+    if (!matObj && cntObj && cntObj.materials) {
+      const cMat = cntObj.materials.find(m => 
+        (m.materialId && m.materialId === selectedMaterialId) || 
+        m.materialName.toLowerCase() === selectedMaterialId.toLowerCase() || 
+        `cnt_mat_${m.materialName}` === selectedMaterialId
+      );
+      if (cMat) {
+        matObj = {
+          id: cMat.materialId || selectedMaterialId,
+          materialCode: cMat.materialCode || 'CNT-MAT',
+          materialName: cMat.materialName,
+          unit: cMat.unit || 'MT',
+          density: 1,
+          status: 'Active'
+        };
+      }
+    }
 
     setLoading(true);
     setValidationError('');
@@ -554,9 +573,27 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
 
     try {
       const customerObj = customers.find(c => c.id === selectedCustomerId);
-      const materialObj = materials.find(m => m.id === selectedMaterialId);
+      let materialObj = materials.find(m => m.id === selectedMaterialId);
       const transporterObj = transporters.find(t => t.id === selectedTransporterId);
       const contractObj = contracts.find(cnt => cnt.id === selectedContractId || cnt.contractCode === selectedContractId);
+
+      if (!materialObj && contractObj && contractObj.materials) {
+        const cMat = contractObj.materials.find(m => 
+          (m.materialId && m.materialId === selectedMaterialId) || 
+          m.materialName.toLowerCase() === selectedMaterialId.toLowerCase() || 
+          `cnt_mat_${m.materialName}` === selectedMaterialId
+        );
+        if (cMat) {
+          materialObj = {
+            id: cMat.materialId || selectedMaterialId,
+            materialCode: cMat.materialCode || 'CNT-MAT',
+            materialName: cMat.materialName,
+            unit: cMat.unit || 'MT',
+            density: 1,
+            status: 'Active'
+          };
+        }
+      }
 
       // Driver can be string or ID
       const driverObj = drivers.find(d => d.id === selectedDriverId || d.driverName === selectedDriverId);
@@ -1014,11 +1051,29 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                     value={selectedCustomerId}
                     onChange={(val) => {
                       setSelectedCustomerId(val);
-                      // If selected contract does not belong to this company, clear contract
+                      const newCust = customers.find(c => c.id === val);
+
+                      if (!val) {
+                        // Clear contract and synthetic material if company cleared
+                        setSelectedContractId('');
+                        if (selectedMaterialId.startsWith('cnt_mat_')) {
+                          setSelectedMaterialId('');
+                        }
+                        return;
+                      }
+
+                      // If selected contract does not belong to this newly selected company, clear contract
                       if (selectedContractId) {
                         const cnt = contracts.find(c => c.id === selectedContractId);
-                        if (cnt && cnt.companyId && cnt.companyId !== val) {
+                        const belongs = cnt && (
+                          cnt.companyId === val || 
+                          (newCust && cnt.companyName.toLowerCase() === newCust.customerName.toLowerCase())
+                        );
+                        if (!belongs) {
                           setSelectedContractId('');
+                          if (selectedMaterialId.startsWith('cnt_mat_')) {
+                            setSelectedMaterialId('');
+                          }
                         }
                       }
                     }}
@@ -1028,162 +1083,285 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
               </div>
 
               {/* Commercial Contract / Quota Tracking */}
-              <div>
-                <div className="flex items-center justify-between">
-                  <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono flex items-center gap-1.5">
-                    <ScrollText className="w-3.5 h-3.5 text-[#F97316]" />
-                    Contract Master (Quota Tracking)
-                  </label>
-                  {selectedContractId && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedContractId('')}
-                      className="text-[10px] font-bold text-rose-600 hover:underline"
-                    >
-                      Clear Contract
-                    </button>
-                  )}
-                </div>
-                <div className="mt-1">
-                  <SearchableSelect
-                    options={[
-                      { value: '', label: '-- None (Ad-hoc Dispatch / Receipt) --' },
-                      ...contracts
-                        .filter(cnt => !selectedCustomerId || cnt.companyId === selectedCustomerId)
-                        .map(cnt => ({
-                          value: cnt.id,
-                          label: `${cnt.contractCode} • ${cnt.contractTitle}`,
-                          sublabel: `${cnt.companyName} [${cnt.contractType}] • ${(cnt.materials || []).map(m => `${m.materialName} (${m.remainQty !== undefined ? m.remainQty : m.orderQty} ${m.unit})`).join(', ')}`
-                        }))
-                    ]}
-                    value={selectedContractId}
-                    onChange={(val) => {
-                      setSelectedContractId(val);
-                      const picked = contracts.find(c => c.id === val);
-                      if (picked) {
-                        if (picked.companyId && (!selectedCustomerId || selectedCustomerId !== picked.companyId)) {
-                          setSelectedCustomerId(picked.companyId);
-                        }
-                        if (picked.materials && picked.materials.length === 1) {
-                          const singleMat = materials.find(m => m.id === picked.materials[0].materialId || m.materialName.toLowerCase() === picked.materials[0].materialName.toLowerCase());
-                          if (singleMat) setSelectedMaterialId(singleMat.id);
-                        }
-                      }
-                    }}
-                    placeholder="LINK CONTRACT (e.g. CNT-2026-001)..."
-                  />
-                </div>
+              {(() => {
+                const selectedCustObj = customers.find(c => c.id === selectedCustomerId);
+                // When company is selected, show ONLY contracts against that company!
+                // When no company is selected yet, show all contracts so user can pick contract directly.
+                const companyContracts = selectedCustomerId
+                  ? contracts.filter(cnt => 
+                      cnt.companyId === selectedCustomerId || 
+                      (selectedCustObj && cnt.companyName.toLowerCase() === selectedCustObj.customerName.toLowerCase())
+                    )
+                  : contracts;
 
-                {/* Contract Live Quota HUD Widget */}
-                {(() => {
-                  const activeContract = contracts.find(c => c.id === selectedContractId);
-                  if (!activeContract) return null;
-                  return (
-                    <div className="mt-2 p-3 bg-amber-50/70 border-2 border-slate-900 rounded-xl space-y-2.5 shadow-[2px_2px_0px_#000]">
-                      <div className="flex items-center justify-between text-[11px] font-mono">
-                        <span className="font-black text-slate-900 flex items-center gap-1.5">
-                          <ScrollText className="w-3.5 h-3.5 text-[#F97316]" /> {activeContract.contractCode}
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded border ${
-                            activeContract.contractType === 'Sales' ? 'bg-blue-100 text-blue-900 border-blue-300' : 'bg-purple-100 text-purple-900 border-purple-300'
-                          }`}>
-                            {activeContract.contractType}
+                const contractOptions = selectedCustomerId
+                  ? [
+                      { 
+                        value: '', 
+                        label: companyContracts.length > 0 
+                          ? '-- None (Ad-hoc Dispatch / Receipt) --' 
+                          : '-- No Contracts Registered for this Company --' 
+                      },
+                      ...companyContracts.map(cnt => ({
+                        value: cnt.id,
+                        label: `${cnt.contractCode} • ${cnt.contractTitle}`,
+                        sublabel: `[${cnt.contractType}] • ${(cnt.materials || []).map(m => `${m.materialName} (${m.remainQty !== undefined ? m.remainQty : m.orderQty} ${m.unit})`).join(', ')}`
+                      }))
+                    ]
+                  : [
+                      { value: '', label: '-- None (Select Contract to Auto-Select Company) --' },
+                      ...contracts.map(cnt => ({
+                        value: cnt.id,
+                        label: `${cnt.contractCode} • ${cnt.contractTitle}`,
+                        sublabel: `${cnt.companyName} [${cnt.contractType}] • ${(cnt.materials || []).map(m => `${m.materialName} (${m.remainQty !== undefined ? m.remainQty : m.orderQty} ${m.unit})`).join(', ')}`
+                      }))
+                    ];
+
+                return (
+                  <div>
+                    <div className="flex items-center justify-between">
+                      <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono flex items-center gap-1.5">
+                        <ScrollText className="w-3.5 h-3.5 text-[#F97316]" />
+                        Contract Master (Quota Tracking)
+                      </label>
+                      <div className="flex items-center gap-2">
+                        {selectedCustomerId && (
+                          <span className="text-[9px] font-bold font-mono text-blue-800 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
+                            {companyContracts.length > 0 
+                              ? `${companyContracts.length} contract${companyContracts.length > 1 ? 's' : ''} available` 
+                              : 'No active contracts'}
                           </span>
-                          <span className="text-[9px] text-slate-500 font-bold">
-                            Valid to {activeContract.endDate || 'N/A'}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="space-y-1.5">
-                        <span className="text-[9px] font-black text-slate-500 uppercase tracking-wider block font-mono">
-                          Live Quota Balances:
-                        </span>
-                        <div className="grid grid-cols-1 gap-1.5">
-                          {(activeContract.materials || []).map((m, idx) => {
-                            const isCurrentMat = materials.some(mat => mat.id === selectedMaterialId && (mat.id === m.materialId || mat.materialName.toLowerCase() === m.materialName.toLowerCase()));
-                            const pct = m.orderQty > 0 ? Math.min(100, Math.round(((m.consumedQty || 0) / m.orderQty) * 100)) : 0;
-                            const remain = m.remainQty !== undefined ? m.remainQty : Math.max(0, m.orderQty - (m.consumedQty || 0));
-
-                            return (
-                              <div 
-                                key={idx}
-                                onClick={() => {
-                                  const match = materials.find(mat => mat.id === m.materialId || mat.materialName.toLowerCase() === m.materialName.toLowerCase());
-                                  if (match) setSelectedMaterialId(match.id);
-                                }}
-                                className={`p-2 rounded-lg border cursor-pointer transition-all ${
-                                  isCurrentMat 
-                                    ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-400/50' 
-                                    : 'bg-white border-slate-300 hover:border-slate-500'
-                                }`}
-                              >
-                                <div className="flex items-center justify-between text-[10px] font-bold">
-                                  <span className="flex items-center gap-1 text-slate-900">
-                                    <Package className="w-3 h-3 text-slate-600" />
-                                    {m.materialName}
-                                    {isCurrentMat && <span className="text-[8px] bg-emerald-600 text-white font-black px-1.5 py-0.2 rounded uppercase">Selected</span>}
-                                  </span>
-                                  <span className="font-mono text-slate-600 font-bold">
-                                    {remain.toLocaleString()} {m.unit} left
-                                  </span>
-                                </div>
-                                <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden mt-1">
-                                  <div 
-                                    className={`h-full ${pct >= 100 ? 'bg-rose-500' : isCurrentMat ? 'bg-emerald-500' : 'bg-[#F97316]'}`}
-                                    style={{ width: `${pct}%` }}
-                                  />
-                                </div>
-                                <div className="flex justify-between text-[8px] font-mono text-slate-400 mt-0.5">
-                                  <span>Order: {m.orderQty.toLocaleString()} {m.unit}</span>
-                                  <span>Consumed: {(m.consumedQty || 0).toLocaleString()} {m.unit} ({pct}%)</span>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
+                        )}
+                        {selectedContractId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedContractId('');
+                              if (selectedMaterialId.startsWith('cnt_mat_')) {
+                                setSelectedMaterialId('');
+                              }
+                            }}
+                            className="text-[10px] font-bold text-rose-600 hover:underline"
+                          >
+                            Clear Contract
+                          </button>
+                        )}
                       </div>
                     </div>
-                  );
-                })()}
-              </div>
+                    <div className="mt-1">
+                      <SearchableSelect
+                        options={contractOptions}
+                        value={selectedContractId}
+                        onChange={(val) => {
+                          setSelectedContractId(val);
+
+                          if (!val) {
+                            if (selectedMaterialId.startsWith('cnt_mat_')) {
+                              setSelectedMaterialId('');
+                            }
+                            return;
+                          }
+
+                          const picked = contracts.find(c => c.id === val);
+                          if (picked) {
+                            // 1. When contract is selected: Auto-select company against this contract
+                            const matchedCust = customers.find(c => 
+                              (picked.companyId && c.id === picked.companyId) ||
+                              (picked.companyName && c.customerName.toLowerCase() === picked.companyName.toLowerCase())
+                            );
+                            if (matchedCust) {
+                              setSelectedCustomerId(matchedCust.id);
+                            } else if (picked.companyId) {
+                              setSelectedCustomerId(picked.companyId);
+                            }
+
+                            // 2. Material list only against this contract: Auto-select single material or reset to contract material
+                            if (picked.materials && picked.materials.length === 1) {
+                              const singleMat = picked.materials[0];
+                              const matchInMaster = materials.find(m => 
+                                (singleMat.materialId && m.id === singleMat.materialId) ||
+                                m.materialName.toLowerCase() === singleMat.materialName.toLowerCase()
+                              );
+                              setSelectedMaterialId(matchInMaster ? matchInMaster.id : (singleMat.materialId || `cnt_mat_${singleMat.materialName}`));
+                            } else if (picked.materials && picked.materials.length > 1) {
+                              // If currently selected material is not in this contract, select first contract material
+                              const isCurrentInContract = picked.materials.some(cm => {
+                                const curMatObj = materials.find(m => m.id === selectedMaterialId);
+                                return (cm.materialId && cm.materialId === selectedMaterialId) ||
+                                       (curMatObj && curMatObj.materialName.toLowerCase() === cm.materialName.toLowerCase()) ||
+                                       (selectedMaterialId === `cnt_mat_${cm.materialName}`);
+                              });
+
+                              if (!isCurrentInContract) {
+                                const firstMat = picked.materials[0];
+                                const matchFirst = materials.find(m => 
+                                  (firstMat.materialId && m.id === firstMat.materialId) ||
+                                  m.materialName.toLowerCase() === firstMat.materialName.toLowerCase()
+                                );
+                                setSelectedMaterialId(matchFirst ? matchFirst.id : (firstMat.materialId || `cnt_mat_${firstMat.materialName}`));
+                              }
+                            }
+                          }
+                        }}
+                        placeholder={
+                          selectedCustomerId
+                            ? companyContracts.length > 0 
+                              ? `SELECT FROM ${companyContracts.length} CONTRACT(S)...` 
+                              : 'NO CONTRACTS AVAILABLE FOR THIS COMPANY'
+                            : 'SELECT CONTRACT (AUTO-FILLS COMPANY & MATERIALS)...'
+                        }
+                      />
+                    </div>
+
+                    {/* Contract Live Quota HUD Widget */}
+                    {(() => {
+                      const activeContract = contracts.find(c => c.id === selectedContractId);
+                      if (!activeContract) return null;
+                      return (
+                        <div className="mt-2 p-3 bg-amber-50/70 border-2 border-slate-900 rounded-xl space-y-2.5 shadow-[2px_2px_0px_#000]">
+                          <div className="flex items-center justify-between text-[11px] font-mono">
+                            <span className="font-black text-slate-900 flex items-center gap-1.5">
+                              <ScrollText className="w-3.5 h-3.5 text-[#F97316]" /> {activeContract.contractCode}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded border ${
+                                activeContract.contractType === 'Sales' ? 'bg-blue-100 text-blue-900 border-blue-300' : 'bg-purple-100 text-purple-900 border-purple-300'
+                              }`}>
+                                {activeContract.contractType}
+                              </span>
+                              <span className="text-[9px] text-slate-500 font-bold">
+                                Valid to {activeContract.endDate || 'N/A'}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            <span className="text-[9px] font-black text-slate-500 uppercase tracking-wider block font-mono">
+                              Live Quota Balances (Click to Select Material):
+                            </span>
+                            <div className="grid grid-cols-1 gap-1.5">
+                              {(activeContract.materials || []).map((m, idx) => {
+                                const isCurrentMat = materials.some(mat => mat.id === selectedMaterialId && ((m.materialId && mat.id === m.materialId) || mat.materialName.toLowerCase() === m.materialName.toLowerCase())) ||
+                                  selectedMaterialId === m.materialId ||
+                                  selectedMaterialId === `cnt_mat_${m.materialName}`;
+                                const pct = m.orderQty > 0 ? Math.min(100, Math.round(((m.consumedQty || 0) / m.orderQty) * 100)) : 0;
+                                const remain = m.remainQty !== undefined ? m.remainQty : Math.max(0, m.orderQty - (m.consumedQty || 0));
+
+                                return (
+                                  <div 
+                                    key={idx}
+                                    onClick={() => {
+                                      const match = materials.find(mat => (m.materialId && mat.id === m.materialId) || mat.materialName.toLowerCase() === m.materialName.toLowerCase());
+                                      if (match) setSelectedMaterialId(match.id);
+                                      else setSelectedMaterialId(m.materialId || `cnt_mat_${m.materialName}`);
+                                    }}
+                                    className={`p-2 rounded-lg border cursor-pointer transition-all ${
+                                      isCurrentMat 
+                                        ? 'bg-emerald-50 border-emerald-500 ring-2 ring-emerald-400/50' 
+                                        : 'bg-white border-slate-300 hover:border-slate-500'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between text-[10px] font-bold">
+                                      <span className="flex items-center gap-1 text-slate-900">
+                                        <Package className="w-3 h-3 text-slate-600" />
+                                        {m.materialName}
+                                        {isCurrentMat && <span className="text-[8px] bg-emerald-600 text-white font-black px-1.5 py-0.2 rounded uppercase">Selected</span>}
+                                      </span>
+                                      <span className="font-mono text-slate-600 font-bold">
+                                        {remain.toLocaleString()} {m.unit} left
+                                      </span>
+                                    </div>
+                                    <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden mt-1">
+                                      <div 
+                                        className={`h-full ${pct >= 100 ? 'bg-rose-500' : isCurrentMat ? 'bg-emerald-500' : 'bg-[#F97316]'}`}
+                                        style={{ width: `${pct}%` }}
+                                      />
+                                    </div>
+                                    <div className="flex justify-between text-[8px] font-mono text-slate-400 mt-0.5">
+                                      <span>Order: {m.orderQty.toLocaleString()} {m.unit}</span>
+                                      <span>Consumed: {(m.consumedQty || 0).toLocaleString()} {m.unit} ({pct}%)</span>
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()}
+                  </div>
+                );
+              })()}
 
               {/* Material Classification */}
               <div>
-                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Material Cargo Type *</label>
+                <div className="flex items-center justify-between">
+                  <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono flex items-center gap-1.5">
+                    <Package className="w-3.5 h-3.5 text-[#F97316]" />
+                    Material Cargo Type *
+                  </label>
+                  {(() => {
+                    const activeContract = contracts.find(c => c.id === selectedContractId);
+                    if (activeContract) {
+                      return (
+                        <span className="text-[9px] font-black text-blue-900 bg-blue-100 px-2 py-0.5 rounded border border-blue-300 font-mono">
+                          Contract Only ({activeContract.materials?.length || 0} cargo lines)
+                        </span>
+                      );
+                    }
+                    return null;
+                  })()}
+                </div>
                 <div className="mt-1">
                   <SearchableSelect
                     options={(() => {
                       const activeContract = contracts.find(c => c.id === selectedContractId);
+                      // STRICT CONTRACT RESTRICTION:
+                      // If a contract is selected, ONLY the materials linked against that contract are shown!
+                      // Any materials not linked with the contract are excluded.
                       if (activeContract && activeContract.materials && activeContract.materials.length > 0) {
-                        const contractMatNames = activeContract.materials.map(m => m.materialName.toLowerCase());
-                        const inContract = materials.filter(m => contractMatNames.includes(m.materialName.toLowerCase()));
-                        const others = materials.filter(m => !contractMatNames.includes(m.materialName.toLowerCase()));
-                        return [
-                          ...inContract.map(m => {
-                            const cItem = activeContract.materials.find(x => x.materialName.toLowerCase() === m.materialName.toLowerCase());
-                            const rem = cItem ? (cItem.remainQty !== undefined ? cItem.remainQty : cItem.orderQty - (cItem.consumedQty || 0)) : null;
-                            return {
-                              value: m.id,
-                              label: `★ ${m.materialName} (${m.unit})`,
-                              sublabel: `${m.materialCode} • Contract Quota: ${rem !== null ? rem.toLocaleString() : '-'} ${m.unit} left`
-                            };
-                          }),
-                          ...others.map(m => ({
-                            value: m.id,
-                            label: `${m.materialName} (${m.unit})`,
-                            sublabel: m.materialCode
-                          }))
-                        ];
+                        return activeContract.materials.map(cMat => {
+                          const masterMat = materials.find(m => 
+                            (cMat.materialId && m.id === cMat.materialId) ||
+                            (m.materialName.toLowerCase() === cMat.materialName.toLowerCase())
+                          );
+                          const val = masterMat ? masterMat.id : (cMat.materialId || `cnt_mat_${cMat.materialName}`);
+                          const rem = cMat.remainQty !== undefined ? cMat.remainQty : Math.max(0, cMat.orderQty - (cMat.consumedQty || 0));
+                          return {
+                            value: val,
+                            label: `${cMat.materialName} (${cMat.unit || masterMat?.unit || 'MT'})`,
+                            sublabel: `Contract Quota: ${rem.toLocaleString()} ${cMat.unit || 'MT'} remaining (Ordered: ${cMat.orderQty.toLocaleString()} ${cMat.unit || 'MT'})`
+                          };
+                        });
                       }
-                      return materials.map(m => ({ value: m.id, label: `${m.materialName} (${m.unit})`, sublabel: m.materialCode }));
+
+                      // When no contract is selected, all master materials are shown
+                      return materials.map(m => ({ 
+                        value: m.id, 
+                        label: `${m.materialName} (${m.unit})`, 
+                        sublabel: m.materialCode 
+                      }));
                     })()}
                     value={selectedMaterialId}
                     onChange={setSelectedMaterialId}
-                    placeholder="SEARCH MATERIAL CARGO..."
+                    placeholder={
+                      selectedContractId
+                        ? 'SELECT CONTRACT MATERIAL CARGO...'
+                        : 'SEARCH MATERIAL CARGO...'
+                    }
                   />
                 </div>
+                {(() => {
+                  const activeContract = contracts.find(c => c.id === selectedContractId);
+                  if (activeContract) {
+                    return (
+                      <p className="mt-1 text-[10px] text-blue-800 font-mono font-medium flex items-center gap-1">
+                        <span>ℹ️</span> Materials strictly limited to <strong>Contract {activeContract.contractCode}</strong>.
+                      </p>
+                    );
+                  }
+                  return null;
+                })()}
               </div>
 
               {/* Transporter */}

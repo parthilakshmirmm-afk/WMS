@@ -1720,68 +1720,133 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
                           sublabel: `${c.customerCode} • [${(c.companyType || 'Customer').toUpperCase()}]${c.city ? ` • ${c.city}` : ''}${c.gstNumber ? ` • GST: ${c.gstNumber}` : ''}`
                         }))}
                         value={editForm.customerName}
-                        onChange={val => setEditForm(prev => ({ ...prev, customerName: val }))}
+                        onChange={val => {
+                          setEditForm(prev => {
+                            let newContractId = prev.contractId;
+                            let newContractCode = prev.contractCode;
+                            if (prev.contractId) {
+                              const cObj = contractsList.find(c => c.id === prev.contractId || c.contractCode === prev.contractId);
+                              if (cObj && val && cObj.companyName.toLowerCase() !== val.toLowerCase()) {
+                                newContractId = '';
+                                newContractCode = '';
+                              }
+                            }
+                            return {
+                              ...prev,
+                              customerName: val,
+                              contractId: newContractId,
+                              contractCode: newContractCode
+                            };
+                          });
+                        }}
                         placeholder="SEARCH COMPANY (CUSTOMER / SUPPLIER)..."
                         isCreatable={true}
                       />
                     </div>
 
                     {/* Contract Master Agreement */}
-                    <div>
-                      <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono mb-1 flex items-center justify-between">
-                        <span className="flex items-center gap-1.5 text-blue-900 font-bold">
-                          <Briefcase className="w-3.5 h-3.5 text-blue-600" />
-                          Contract Master Agreement
-                        </span>
-                        <span className="text-[9px] text-slate-400 font-normal">Optional Link</span>
-                      </label>
-                      <select
-                        value={editForm.contractId}
-                        onChange={e => {
-                          const selectedId = e.target.value;
-                          const cObj = contractsList.find(c => c.id === selectedId || c.contractCode === selectedId);
-                          setEditForm(prev => ({
-                            ...prev,
-                            contractId: selectedId,
-                            contractCode: cObj ? cObj.contractCode : '',
-                            customerName: (cObj && !prev.customerName) ? cObj.companyName : prev.customerName
-                          }));
-                        }}
-                        className="w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold uppercase focus:ring-2 focus:ring-[#F97316] outline-none text-slate-900"
-                      >
-                        <option value="">[NO CONTRACT LINKED - GENERAL CARGO]</option>
-                        {contractsList.map(c => (
-                          <option key={c.id} value={c.id}>
-                            [{c.contractCode}] {c.contractTitle} ({c.companyName}) — {c.status}
-                          </option>
-                        ))}
-                      </select>
-                      {editForm.contractId && (
-                        <div className="mt-1 text-[9px] text-blue-700 font-bold uppercase flex items-center gap-1">
-                          <CheckCircle className="w-3 h-3 text-blue-600" />
-                          Weighment net payload contributes to {editForm.contractCode || 'contract'} quota balance
+                    {(() => {
+                      const filteredContracts = editForm.customerName
+                        ? contractsList.filter(c => c.companyName.toLowerCase() === editForm.customerName.toLowerCase())
+                        : contractsList;
+
+                      const selectedContract = contractsList.find(c => c.id === editForm.contractId || c.contractCode === editForm.contractId);
+
+                      return (
+                        <div>
+                          <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono mb-1 flex items-center justify-between">
+                            <span className="flex items-center gap-1.5 text-blue-900 font-bold">
+                              <Briefcase className="w-3.5 h-3.5 text-blue-600" />
+                              Contract Master Agreement
+                            </span>
+                            {editForm.customerName ? (
+                              <span className="text-[9px] text-blue-700 font-mono font-bold">
+                                {filteredContracts.length > 0 ? `${filteredContracts.length} contract(s) available` : 'No contracts registered'}
+                              </span>
+                            ) : (
+                              <span className="text-[9px] text-slate-400 font-normal">Auto-fills Company</span>
+                            )}
+                          </label>
+                          <select
+                            value={editForm.contractId}
+                            onChange={e => {
+                              const selectedId = e.target.value;
+                              const cObj = contractsList.find(c => c.id === selectedId || c.contractCode === selectedId);
+                              setEditForm(prev => {
+                                let newMat = prev.materialName;
+                                if (cObj && cObj.materials && cObj.materials.length > 0) {
+                                  const inContract = cObj.materials.some(m => m.materialName.toLowerCase() === prev.materialName.toLowerCase());
+                                  if (!inContract) {
+                                    newMat = cObj.materials[0].materialName;
+                                  }
+                                }
+                                return {
+                                  ...prev,
+                                  contractId: selectedId,
+                                  contractCode: cObj ? cObj.contractCode : '',
+                                  customerName: cObj ? cObj.companyName : prev.customerName,
+                                  materialName: newMat
+                                };
+                              });
+                            }}
+                            className="w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold uppercase focus:ring-2 focus:ring-[#F97316] outline-none text-slate-900"
+                          >
+                            <option value="">[NO CONTRACT LINKED - GENERAL CARGO]</option>
+                            {filteredContracts.map(c => (
+                              <option key={c.id} value={c.id}>
+                                [{c.contractCode}] {c.contractTitle} ({c.companyName}) — {c.status}
+                              </option>
+                            ))}
+                          </select>
+                          {editForm.contractId && selectedContract && (
+                            <div className="mt-1 text-[9px] text-blue-700 font-bold uppercase flex items-center gap-1">
+                              <CheckCircle className="w-3 h-3 text-blue-600" />
+                              Weighment net payload contributes to {selectedContract.contractCode} quota balance
+                            </div>
+                          )}
                         </div>
-                      )}
-                    </div>
+                      );
+                    })()}
 
                     {/* Cargo Material */}
-                    <div>
-                      <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono mb-1">
-                        Cargo Material *
-                      </label>
-                      <SearchableSelect
-                        id="edit-material-select"
-                        options={materialsList.map(m => ({
-                          value: m.materialName,
-                          label: `${m.materialName} (${m.unit})`,
-                          sublabel: `${m.materialCode}${m.materialType ? ` • ${m.materialType}` : ' • Bulk Cargo'}`
-                        }))}
-                        value={editForm.materialName}
-                        onChange={val => setEditForm(prev => ({ ...prev, materialName: val }))}
-                        placeholder="SEARCH MATERIAL CARGO..."
-                        isCreatable={true}
-                      />
-                    </div>
+                    {(() => {
+                      const selectedContract = contractsList.find(c => c.id === editForm.contractId || c.contractCode === editForm.contractId);
+                      const materialOptions = (selectedContract && selectedContract.materials && selectedContract.materials.length > 0)
+                        ? selectedContract.materials.map(cMat => {
+                            const master = materialsList.find(m => m.materialName.toLowerCase() === cMat.materialName.toLowerCase());
+                            return {
+                              value: cMat.materialName,
+                              label: `${cMat.materialName} (${cMat.unit || master?.unit || 'MT'})`,
+                              sublabel: `Contract Quota: ${(cMat.remainQty !== undefined ? cMat.remainQty : cMat.orderQty).toLocaleString()} ${cMat.unit || 'MT'} left`
+                            };
+                          })
+                        : materialsList.map(m => ({
+                            value: m.materialName,
+                            label: `${m.materialName} (${m.unit})`,
+                            sublabel: `${m.materialCode}${m.materialType ? ` • ${m.materialType}` : ' • Bulk Cargo'}`
+                          }));
+
+                      return (
+                        <div>
+                          <label className="block text-[10px] font-black text-slate-700 uppercase tracking-wider font-mono mb-1 flex items-center justify-between">
+                            <span>Cargo Material *</span>
+                            {selectedContract && (
+                              <span className="text-[9px] text-blue-800 font-bold font-mono">
+                                Contract Only ({materialOptions.length} cargo item{materialOptions.length > 1 ? 's' : ''})
+                              </span>
+                            )}
+                          </label>
+                          <SearchableSelect
+                            id="edit-material-select"
+                            options={materialOptions}
+                            value={editForm.materialName}
+                            onChange={val => setEditForm(prev => ({ ...prev, materialName: val }))}
+                            placeholder={selectedContract ? "SELECT CONTRACT MATERIAL..." : "SEARCH MATERIAL CARGO..."}
+                            isCreatable={!selectedContract}
+                          />
+                        </div>
+                      );
+                    })()}
 
                     {/* Transporter Agency */}
                     <div>
