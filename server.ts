@@ -826,14 +826,15 @@ app.post('/api/transactions', async (req: Request, res: Response) => {
     txs[existingIdx] = completedTx;
     DB.saveTransactions(txs);
 
+    const userRole = (req.headers['x-user-role'] as string) || (operatorName.toLowerCase() === 'admin' ? 'Admin' : 'Operator');
+
     if (isManualOverride) {
-      const userRole = (req.headers['x-user-role'] as string) || 'Operator';
       DB.logAction(operatorName, userRole, 'Manual Weighment Override', 'Weighment', 
         `SECURITY AUDIT: Manual weight override applied for vehicle ${completedTx.vehicleNumber} on Ticket ${completedTx.transactionNo}. Overridden Second Weight: ${secondWeightVal} kg. Reason: ${overrideReason || 'Emergency manual override'}`
       );
     }
 
-    DB.logAction(operatorName, 'Operator', 'Capture Second Weight', 'Weighment', 
+    DB.logAction(operatorName, userRole, 'Capture Second Weight', 'Weighment', 
       `Completed standard weighment ticket ${completedTx.transactionNo} for vehicle ${completedTx.vehicleNumber}. Net: ${netWeightVal} kg.`
     );
 
@@ -935,14 +936,15 @@ app.post('/api/transactions', async (req: Request, res: Response) => {
     txs.push(newTx);
     DB.saveTransactions(txs);
 
+    const userRole = (req.headers['x-user-role'] as string) || (operatorName.toLowerCase() === 'admin' ? 'Admin' : 'Operator');
+
     if (isManualOverride) {
-      const userRole = (req.headers['x-user-role'] as string) || 'Operator';
       DB.logAction(operatorName, userRole, 'Manual Weighment Override', 'Weighment', 
         `SECURITY AUDIT: Manual weight override applied for vehicle ${vehicleNumber} on Ticket ${transactionNo}. Overridden Weight: ${capturedWeight} kg. Reason: ${overrideReason || 'Emergency manual override'}`
       );
     }
 
-    DB.logAction(operatorName, 'Operator', 'Create Single Weighment', 'Weighment', 
+    DB.logAction(operatorName, userRole, 'Create Single Weighment', 'Weighment', 
       `Saved complete single weighment ticket ${transactionNo} for ${vehicleNumber}. Net: ${netWeightVal} kg.`
     );
 
@@ -1012,14 +1014,15 @@ app.post('/api/transactions', async (req: Request, res: Response) => {
     txs.push(newTx);
     DB.saveTransactions(txs);
 
+    const userRole = (req.headers['x-user-role'] as string) || (operatorName.toLowerCase() === 'admin' ? 'Admin' : 'Operator');
+
     if (isManualOverride) {
-      const userRole = (req.headers['x-user-role'] as string) || 'Operator';
       DB.logAction(operatorName, userRole, 'Manual Weighment Override', 'Weighment', 
         `SECURITY AUDIT: Manual weight override applied for vehicle ${vehicleNumber} on First Weight Ticket ${transactionNo}. Overridden Weight: ${capturedWeight} kg. Reason: ${overrideReason || 'Emergency manual override'}`
       );
     }
 
-    DB.logAction(operatorName, 'Operator', 'Create Pending Weighment', 'Weighment', 
+    DB.logAction(operatorName, userRole, 'Create Pending Weighment', 'Weighment', 
       `Saved first standard weighment ticket ${transactionNo} for vehicle ${vehicleNumber}. Weight: ${capturedWeight} kg. Added to pending list.`
     );
 
@@ -1044,13 +1047,14 @@ app.put('/api/transactions/:id/cancel', (req: Request, res: Response) => {
   }
 
   const operatorName = (req.headers['x-user-name'] as string) || 'operator';
+  const cancelRole = (req.headers['x-user-role'] as string) || (operatorName.toLowerCase() === 'admin' ? 'Admin' : 'Operator');
 
   txs[idx].isCancelled = true;
   txs[idx].cancelReason = reason;
   txs[idx].status = 'Completed'; // Remove from pending if it was pending
   
   DB.saveTransactions(txs);
-  DB.logAction(operatorName, 'Operator/Supervisor', 'Cancel Weighment', 'Weighment', 
+  DB.logAction(operatorName, cancelRole, 'Cancel Weighment', 'Weighment', 
     `Cancelled transaction ticket ${txs[idx].transactionNo} for vehicle ${txs[idx].vehicleNumber}. Reason: ${reason}`
   );
 

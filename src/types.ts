@@ -233,6 +233,60 @@ export interface UserDefinedFieldConfig {
   options: string[];
 }
 
+export type MasterFieldId = 'transporter' | 'driver' | 'destination' | 'source' | 'contract';
+
+export interface MasterFieldControl {
+  id: MasterFieldId;
+  name: string;
+  enabled: boolean;
+  label: string;
+  mandatory: boolean;
+  description: string;
+}
+
+export const DEFAULT_MASTER_FIELDS_CONFIG: MasterFieldControl[] = [
+  {
+    id: 'transporter',
+    name: 'Transporter Master',
+    enabled: true,
+    label: 'Transporter Agency',
+    mandatory: false,
+    description: 'Fleet carriers, logistics vendors, and haulage contractors. Show in terminal for cargo transport assignment.'
+  },
+  {
+    id: 'driver',
+    name: 'Driver Master',
+    enabled: true,
+    label: 'Active Driver',
+    mandatory: false,
+    description: 'Registered drivers, commercial license verification, and contact linking.'
+  },
+  {
+    id: 'destination',
+    name: 'Destination Master',
+    enabled: true,
+    label: 'Destination',
+    mandatory: false,
+    description: 'Delivery destination plants, unloading docks, customer silos, or export railheads.'
+  },
+  {
+    id: 'source',
+    name: 'Source / Origin Master',
+    enabled: true,
+    label: 'Source / Origin',
+    mandatory: false,
+    description: 'Loading locations, extraction mines, dispatch depots, or supply quarries.'
+  },
+  {
+    id: 'contract',
+    name: 'Contract Master',
+    enabled: true,
+    label: 'Contract Master (Quota Tracking)',
+    mandatory: false,
+    description: 'Commercial sales/purchase contracts, real-time quota remaining meters, and cargo line filtering.'
+  }
+];
+
 export interface CameraConfig {
   enabled: boolean;
   name: string;
@@ -294,6 +348,10 @@ export interface SystemSettings {
   showRfid?: boolean;
   showDriver?: boolean;
   showTransporter?: boolean;
+  showDestination?: boolean;
+  showSource?: boolean;
+  showContract?: boolean;
+  masterFieldsConfig?: MasterFieldControl[];
   showCctv?: boolean;
   accentColor?: 'orange' | 'emerald' | 'slate' | 'blue';
   udfConfigs?: UserDefinedFieldConfig[];

@@ -5,7 +5,8 @@ import {
   User, Role, Vehicle, Customer, Material, Transporter, Driver, Source, Destination,
   WeighmentTransaction, WeighingControllerSettings, SystemSettings, AuditLog,
   CameraConfig, CCTVSettings, DEFAULT_WEIGHING_PROCESSES, EmailDispatchLog, DEFAULT_EMAIL_SETTINGS,
-  WhatsAppSettings, DEFAULT_WHATSAPP_SETTINGS, Contract, ContractMaterial, ContractStatus, ContractType
+  WhatsAppSettings, DEFAULT_WHATSAPP_SETTINGS, Contract, ContractMaterial, ContractStatus, ContractType,
+  MasterFieldControl, DEFAULT_MASTER_FIELDS_CONFIG
 } from '../src/types';
 
 const DATA_DIR = path.join(process.cwd(), 'data');
@@ -215,6 +216,10 @@ const DEFAULT_STATE: DBState = {
     showRfid: true,
     showDriver: true,
     showTransporter: true,
+    showDestination: true,
+    showSource: true,
+    showContract: true,
+    masterFieldsConfig: DEFAULT_MASTER_FIELDS_CONFIG,
     showCctv: true,
     accentColor: 'orange',
     logoUrl: '/logo1.svg',
@@ -470,10 +475,27 @@ function loadInitialState(): DBState {
         destinations: Array.isArray(parsed.destinations) ? parsed.destinations : DEFAULT_STATE.destinations,
         contracts: Array.isArray(parsed.contracts) && parsed.contracts.length > 0 ? parsed.contracts : DEFAULT_STATE.contracts,
         weighment_transactions: Array.isArray(parsed.weighment_transactions) ? parsed.weighment_transactions : DEFAULT_STATE.weighment_transactions,
+        audit_logs: (Array.isArray(parsed.audit_logs) ? parsed.audit_logs : DEFAULT_STATE.audit_logs).map((log: any) => {
+          if (log.username && log.username.toLowerCase() === 'admin' && (log.role === 'Operator' || log.role === 'System')) {
+            return { ...log, role: 'Admin' };
+          }
+          return log;
+        }),
         email_logs: Array.isArray(parsed.email_logs) ? parsed.email_logs : [],
         system_settings: {
           ...DEFAULT_STATE.system_settings,
           ...(parsed.system_settings || {}),
+          masterFieldsConfig: (parsed.system_settings?.masterFieldsConfig && Array.isArray(parsed.system_settings.masterFieldsConfig))
+            ? parsed.system_settings.masterFieldsConfig
+            : DEFAULT_MASTER_FIELDS_CONFIG.map(def => {
+                let enabled = true;
+                if (def.id === 'transporter') enabled = parsed.system_settings?.showTransporter !== false;
+                if (def.id === 'driver') enabled = parsed.system_settings?.showDriver !== false;
+                if (def.id === 'destination') enabled = parsed.system_settings?.showDestination !== false;
+                if (def.id === 'source') enabled = parsed.system_settings?.showSource !== false;
+                if (def.id === 'contract') enabled = parsed.system_settings?.showContract !== false;
+                return { ...def, enabled };
+              }),
           emailSettings: {
             ...DEFAULT_EMAIL_SETTINGS,
             ...(parsed.system_settings?.emailSettings || {})
@@ -1279,6 +1301,10 @@ export class DB {
             showRfid: sys.showRfid !== undefined ? sys.showRfid === 1 : cachedState.system_settings.showRfid,
             showDriver: sys.showDriver !== undefined ? sys.showDriver === 1 : cachedState.system_settings.showDriver,
             showTransporter: sys.showTransporter !== undefined ? sys.showTransporter === 1 : cachedState.system_settings.showTransporter,
+            showDestination: sys.showDestination !== undefined ? sys.showDestination === 1 : cachedState.system_settings.showDestination,
+            showSource: sys.showSource !== undefined ? sys.showSource === 1 : cachedState.system_settings.showSource,
+            showContract: sys.showContract !== undefined ? sys.showContract === 1 : cachedState.system_settings.showContract,
+            masterFieldsConfig: sys.masterFieldsConfig ? JSON.parse(sys.masterFieldsConfig) : cachedState.system_settings.masterFieldsConfig,
             showCctv: sys.showCctv !== undefined ? sys.showCctv === 1 : cachedState.system_settings.showCctv,
             accentColor: sys.accentColor || cachedState.system_settings.accentColor,
             logoUrl: sys.logoUrl || cachedState.system_settings.logoUrl,
@@ -1448,11 +1474,28 @@ export class DB {
     const id = `log_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
     const timestamp = new Date().toISOString();
     
+    // Dynamically resolve authentic role so admin is always recorded with Admin role
+    const effectiveUsername = username || 'system';
+    let resolvedRole = role || 'System';
+    if (effectiveUsername.toLowerCase() === 'admin') {
+      resolvedRole = 'Admin';
+    } else if (effectiveUsername !== 'system') {
+      const users = cachedState.users || [];
+      const userMatch = users.find(u => u.username.toLowerCase() === effectiveUsername.toLowerCase());
+      if (userMatch) {
+        const roles = cachedState.roles || [];
+        const roleMatch = roles.find(r => r.id === userMatch.roleId);
+        if (roleMatch) {
+          resolvedRole = roleMatch.name;
+        }
+      }
+    }
+
     const newLog: AuditLog = { 
       id, 
       timestamp, 
-      username: username || 'system', 
-      role: role || 'System', 
+      username: effectiveUsername, 
+      role: resolvedRole, 
       action, 
       module, 
       details,
@@ -1992,10 +2035,38 @@ export class DB {
   }
 
   public static saveSystemSettings(settings: SystemSettings) {
-    // Preserve existing emailSettings and whatsappSettings if not provided in incoming object
+    let masterFieldsConfig = settings.masterFieldsConfig || cachedState.system_settings.masterFieldsConfig || DEFAULT_MASTER_FIELDS_CONFIG;
+    
+    // Ensure two-way synchronization between individual flags and masterFieldsConfig
+    if (settings.masterFieldsConfig && Array.isArray(settings.masterFieldsConfig)) {
+      masterFieldsConfig = settings.masterFieldsConfig;
+    } else {
+      masterFieldsConfig = masterFieldsConfig.map(m => {
+        let enabled = m.enabled;
+        if (m.id === 'transporter' && settings.showTransporter !== undefined) enabled = settings.showTransporter;
+        if (m.id === 'driver' && settings.showDriver !== undefined) enabled = settings.showDriver;
+        if (m.id === 'destination' && settings.showDestination !== undefined) enabled = settings.showDestination;
+        if (m.id === 'source' && settings.showSource !== undefined) enabled = settings.showSource;
+        if (m.id === 'contract' && settings.showContract !== undefined) enabled = settings.showContract;
+        return { ...m, enabled };
+      });
+    }
+
+    const showTransporter = masterFieldsConfig.find(m => m.id === 'transporter')?.enabled ?? (settings.showTransporter ?? cachedState.system_settings.showTransporter);
+    const showDriver = masterFieldsConfig.find(m => m.id === 'driver')?.enabled ?? (settings.showDriver ?? cachedState.system_settings.showDriver);
+    const showDestination = masterFieldsConfig.find(m => m.id === 'destination')?.enabled ?? (settings.showDestination ?? cachedState.system_settings.showDestination);
+    const showSource = masterFieldsConfig.find(m => m.id === 'source')?.enabled ?? (settings.showSource ?? cachedState.system_settings.showSource);
+    const showContract = masterFieldsConfig.find(m => m.id === 'contract')?.enabled ?? (settings.showContract ?? cachedState.system_settings.showContract);
+
     cachedState.system_settings = {
       ...cachedState.system_settings,
       ...settings,
+      masterFieldsConfig,
+      showTransporter,
+      showDriver,
+      showDestination,
+      showSource,
+      showContract,
       emailSettings: settings.emailSettings 
         ? { ...cachedState.system_settings.emailSettings, ...settings.emailSettings }
         : cachedState.system_settings.emailSettings || DEFAULT_EMAIL_SETTINGS,

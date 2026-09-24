@@ -1013,9 +1013,11 @@ export async function sendTransactionDocketEmail(params: {
 
   // Also log into Audit Trail for complete operational traceability
   if (dispatchStatus === 'sent' || dispatchStatus === 'simulated') {
+    const op = operatorName || transaction.operatorName || 'System';
+    const opRole = (op.toLowerCase() === 'admin') ? 'Admin' : 'Operator';
     DB.logAction(
-      operatorName || transaction.operatorName || 'System',
-      'Operator',
+      op,
+      opRole,
       dispatchType === 'automatic' ? 'Auto-Email Docket' : 'Manual Email Docket',
       'Email',
       `${dispatchType === 'automatic' ? 'Automatically dispatched' : 'Operator sent'} weighment certificate #${transaction.transactionNo} to ${targetRecipients.join(', ')} [Status: ${dispatchStatus.toUpperCase()}]`

@@ -5,7 +5,8 @@ import {
 import { api } from '../utils/api';
 import { 
   WeighingControllerSettings, SystemSettings, UserDefinedFieldConfig, PrintFormatSettings,
-  WeighingProcessConfig, DEFAULT_WEIGHING_PROCESSES, WeighingType
+  WeighingProcessConfig, DEFAULT_WEIGHING_PROCESSES, WeighingType,
+  MasterFieldControl, DEFAULT_MASTER_FIELDS_CONFIG
 } from '../types';
 import CCTVSettingsCard from './CCTVSettingsCard';
 import PrintDesignerCard from './PrintDesignerCard';
@@ -57,6 +58,10 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
   const [showRfid, setShowRfid] = useState(true);
   const [showDriver, setShowDriver] = useState(true);
   const [showTransporter, setShowTransporter] = useState(true);
+  const [showDestination, setShowDestination] = useState(true);
+  const [showSource, setShowSource] = useState(true);
+  const [showContract, setShowContract] = useState(true);
+  const [masterFieldsConfig, setMasterFieldsConfig] = useState<MasterFieldControl[]>(DEFAULT_MASTER_FIELDS_CONFIG);
   const [showCctv, setShowCctv] = useState(true);
   const [accentColor, setAccentColor] = useState<'orange' | 'emerald' | 'slate' | 'blue'>('orange');
 
@@ -90,7 +95,7 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
   const [weighingProcesses, setWeighingProcesses] = useState<WeighingProcessConfig[]>(DEFAULT_WEIGHING_PROCESSES);
 
   // Tab selector state
-  const [activeTab, setActiveTab] = useState<'all' | 'email' | 'whatsapp' | 'process' | 'print_designer' | 'cctv' | 'controller' | 'branding' | 'udf'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'email' | 'whatsapp' | 'process' | 'master_fields' | 'print_designer' | 'cctv' | 'controller' | 'branding' | 'udf'>('all');
 
   // Fetch current configs
   const loadSettings = async () => {
@@ -133,8 +138,29 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
       setShowRfid(sys.showRfid !== false);
       setShowDriver(sys.showDriver !== false);
       setShowTransporter(sys.showTransporter !== false);
+      setShowDestination(sys.showDestination !== false);
+      setShowSource(sys.showSource !== false);
+      setShowContract(sys.showContract !== false);
       setShowCctv(sys.showCctv !== false);
       setAccentColor(sys.accentColor || 'orange');
+
+      if (sys.masterFieldsConfig && Array.isArray(sys.masterFieldsConfig) && sys.masterFieldsConfig.length > 0) {
+        const mergedMasters = DEFAULT_MASTER_FIELDS_CONFIG.map(def => {
+          const existing = sys.masterFieldsConfig?.find(m => m.id === def.id);
+          return existing ? { ...def, ...existing } : def;
+        });
+        setMasterFieldsConfig(mergedMasters);
+      } else {
+        setMasterFieldsConfig(DEFAULT_MASTER_FIELDS_CONFIG.map(def => {
+          let enabled = true;
+          if (def.id === 'transporter') enabled = sys.showTransporter !== false;
+          if (def.id === 'driver') enabled = sys.showDriver !== false;
+          if (def.id === 'destination') enabled = sys.showDestination !== false;
+          if (def.id === 'source') enabled = sys.showSource !== false;
+          if (def.id === 'contract') enabled = sys.showContract !== false;
+          return { ...def, enabled };
+        }));
+      }
 
       if (sys.udfConfigs && Array.isArray(sys.udfConfigs) && sys.udfConfigs.length > 0) {
         setUdfConfigs(sys.udfConfigs);
@@ -328,6 +354,17 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
     try {
       const current = await api.getSystemSettings();
       const currentLogo = printFormat.logoUrl || logoUrl || '/logo1.svg';
+      
+      const updatedMasterConfig = (current.masterFieldsConfig || DEFAULT_MASTER_FIELDS_CONFIG).map(m => {
+        let enabled = m.enabled;
+        if (m.id === 'transporter') enabled = showTransporter;
+        if (m.id === 'driver') enabled = showDriver;
+        if (m.id === 'destination') enabled = showDestination;
+        if (m.id === 'source') enabled = showSource;
+        if (m.id === 'contract') enabled = showContract;
+        return { ...m, enabled };
+      });
+
       await api.saveSystemSettings({ 
         ...current,
         companyName, 
@@ -338,6 +375,10 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
         showRfid,
         showDriver,
         showTransporter,
+        showDestination,
+        showSource,
+        showContract,
+        masterFieldsConfig: updatedMasterConfig,
         showCctv,
         accentColor,
         printFormat: {
@@ -345,6 +386,7 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
           logoUrl: currentLogo
         }
       });
+      setMasterFieldsConfig(updatedMasterConfig);
       setSuccessMsg('Branding and customizable ticket configurations saved.');
       onSettingsSaved();
       setTimeout(() => setSuccessMsg(''), 4000);
@@ -417,6 +459,49 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
       setTimeout(() => setSuccessMsg(''), 4000);
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to save custom field configurations.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Save Master Fields Configuration (Transporter, Driver, Destination, Source, Contract)
+  const handleSaveMasterFields = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!hasWritePrivilege()) {
+      alert('Access Denied: Settings modification rules apply.');
+      return;
+    }
+    setLoading(true);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      const current = await api.getSystemSettings();
+      const showTransporterVal = masterFieldsConfig.find(m => m.id === 'transporter')?.enabled ?? showTransporter;
+      const showDriverVal = masterFieldsConfig.find(m => m.id === 'driver')?.enabled ?? showDriver;
+      const showDestinationVal = masterFieldsConfig.find(m => m.id === 'destination')?.enabled ?? showDestination;
+      const showSourceVal = masterFieldsConfig.find(m => m.id === 'source')?.enabled ?? showSource;
+      const showContractVal = masterFieldsConfig.find(m => m.id === 'contract')?.enabled ?? showContract;
+
+      setShowTransporter(showTransporterVal);
+      setShowDriver(showDriverVal);
+      setShowDestination(showDestinationVal);
+      setShowSource(showSourceVal);
+      setShowContract(showContractVal);
+
+      await api.saveSystemSettings({
+        ...current,
+        masterFieldsConfig,
+        showTransporter: showTransporterVal,
+        showDriver: showDriverVal,
+        showDestination: showDestinationVal,
+        showSource: showSourceVal,
+        showContract: showContractVal
+      });
+      setSuccessMsg('Master fields configuration saved successfully! Weighing terminal entry fields updated.');
+      onSettingsSaved();
+      setTimeout(() => setSuccessMsg(''), 4000);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Failed to save master fields configurations.');
     } finally {
       setLoading(false);
     }
@@ -507,6 +592,7 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
           { id: 'cctv', label: 'IP CCTV Cameras', icon: Camera, highlight: false },
           { id: 'controller', label: 'Controller & Scale', icon: Radio },
           { id: 'branding', label: 'Company & Docket', icon: Building2 },
+          { id: 'master_fields', label: 'Master Fields Control', icon: Layers, highlight: true },
           { id: 'udf', label: 'Custom Fields (UDF)', icon: Sliders },
         ].map(tab => {
           const Icon = tab.icon;
@@ -1217,6 +1303,154 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
       )}
 
     </div>
+
+      {/* MASTER DATA FIELDS TERMINAL ENTRY CONTROL CARD */}
+      {(activeTab === 'all' || activeTab === 'master_fields') && (
+      <div className="bento-card bg-white p-6 space-y-6">
+        <div className="border-b-2 border-slate-150 pb-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-black text-slate-900 uppercase tracking-wider flex items-center gap-2 font-mono">
+              <Layers className="w-5 h-5 text-[#F97316]" /> Operational Master Fields Control
+            </h2>
+            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wide mt-1">
+              Enable or disable optional Master Datasets in the Weighing Terminal for transaction entry, just like User Defined Fields (UDF).
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setMasterFieldsConfig(prev => prev.map(m => ({ ...m, enabled: true })));
+              }}
+              className="px-2.5 py-1 text-[10px] font-mono font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded border border-slate-300 transition-colors"
+            >
+              Enable All
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMasterFieldsConfig(DEFAULT_MASTER_FIELDS_CONFIG);
+              }}
+              className="px-2.5 py-1 text-[10px] font-mono font-bold bg-slate-100 hover:bg-slate-200 text-slate-700 rounded border border-slate-300 transition-colors"
+            >
+              Reset Defaults
+            </button>
+          </div>
+        </div>
+
+        <form onSubmit={handleSaveMasterFields} className="space-y-6">
+          <div className="space-y-4">
+            {masterFieldsConfig.map((master, index) => {
+              const isEnabled = master.enabled;
+              return (
+                <div 
+                  key={master.id}
+                  className={`p-4 rounded-xl border-2 transition-all ${
+                    isEnabled 
+                      ? 'bg-white border-slate-950 shadow-[2px_2px_0px_#000]' 
+                      : 'bg-slate-50 border-slate-200 opacity-75'
+                  }`}
+                >
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+                    {/* 1. ENABLE CHECKBOX & BADGE */}
+                    <div className="md:col-span-4 flex items-start gap-3">
+                      <input
+                        type="checkbox"
+                        id={`master-enable-${master.id}`}
+                        checked={master.enabled}
+                        onChange={e => {
+                          const updated = [...masterFieldsConfig];
+                          updated[index].enabled = e.target.checked;
+                          setMasterFieldsConfig(updated);
+                        }}
+                        className="mt-1 rounded border-slate-950 text-[#F97316] focus:ring-[#F97316] h-5 w-5 border-2 cursor-pointer shrink-0"
+                      />
+                      <div>
+                        <label 
+                          htmlFor={`master-enable-${master.id}`} 
+                          className="cursor-pointer font-black text-xs text-slate-900 uppercase font-mono block hover:text-[#F97316] transition-colors"
+                        >
+                          {master.name}
+                        </label>
+                        <p className="text-[10px] text-slate-500 font-medium mt-0.5 leading-snug">
+                          {master.description}
+                        </p>
+                        <div className="mt-2 flex items-center gap-2">
+                          <span className={`text-[9px] font-mono font-black uppercase px-2 py-0.5 rounded border ${
+                            isEnabled
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                              : 'bg-slate-200 text-slate-600 border-slate-300'
+                          }`}>
+                            {isEnabled ? '✓ Terminal Active' : '✕ Hidden in Terminal'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 2. CUSTOM FIELD LABEL */}
+                    <div className="md:col-span-5">
+                      <label className="block text-[9px] font-black text-slate-500 uppercase tracking-wider font-mono mb-1">
+                        Terminal Input Field Label
+                      </label>
+                      <input
+                        type="text"
+                        disabled={!isEnabled}
+                        value={master.label}
+                        onChange={e => {
+                          const updated = [...masterFieldsConfig];
+                          updated[index].label = e.target.value;
+                          setMasterFieldsConfig(updated);
+                        }}
+                        placeholder={`e.g. ${master.name}`}
+                        className="w-full p-2.5 bg-white border-2 border-slate-950 rounded-lg text-xs font-bold focus:ring-2 focus:ring-[#F97316] outline-none disabled:bg-slate-100 disabled:text-slate-400 disabled:border-slate-200"
+                      />
+                      <p className="text-[9px] text-slate-400 mt-1 font-mono">
+                        Shown as title/header on the weighment entry screen
+                      </p>
+                    </div>
+
+                    {/* 3. MANDATORY VALIDATION CHECK */}
+                    <div className="md:col-span-3 flex md:flex-col justify-between items-center md:items-start gap-2 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          disabled={!isEnabled}
+                          checked={master.mandatory}
+                          onChange={e => {
+                            const updated = [...masterFieldsConfig];
+                            updated[index].mandatory = e.target.checked;
+                            setMasterFieldsConfig(updated);
+                          }}
+                          className="rounded border-slate-950 text-[#F97316] focus:ring-[#F97316] h-4 w-4 border-2 cursor-pointer disabled:opacity-50"
+                        />
+                        <span className="text-[11px] font-black text-slate-900 uppercase font-mono">
+                          Mandatory
+                        </span>
+                      </label>
+                      <span className="text-[9px] text-slate-500 font-mono">
+                        {master.mandatory ? 'Operator must provide value' : 'Optional for operator'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {hasWritePrivilege() && (
+            <div className="pt-4 border-t-2 border-slate-100 flex justify-end gap-3">
+              <button
+                type="submit"
+                disabled={loading}
+                className="bento-btn-primary px-6 py-2.5 text-xs font-black uppercase tracking-wider font-mono flex items-center gap-2 shadow-[2px_2px_0px_#000]"
+              >
+                <Check className="w-4 h-4" /> Save Master Fields Configuration
+              </button>
+            </div>
+          )}
+        </form>
+      </div>
+      )}
 
       {/* 3. USER DEFINED FIELDS (UDF) CONFIGURATION CARD */}
       {(activeTab === 'all' || activeTab === 'udf') && (

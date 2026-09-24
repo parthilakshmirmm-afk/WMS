@@ -8,7 +8,8 @@ import { api } from '../utils/api';
 import { 
   Vehicle, Customer, Material, Transporter, Driver, Source, Destination, Contract,
   WeighmentTransaction, WeighingControllerSettings, UserDefinedFieldConfig,
-  WeighingProcessConfig, DEFAULT_WEIGHING_PROCESSES, WeighingProcessName
+  WeighingProcessConfig, DEFAULT_WEIGHING_PROCESSES, WeighingProcessName,
+  SystemSettings, MasterFieldControl, DEFAULT_MASTER_FIELDS_CONFIG
 } from '../types';
 import CCTVStream from './CCTVStream';
 import SearchableSelect from './SearchableSelect';
@@ -66,8 +67,45 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
   const [historicalDestinations, setHistoricalDestinations] = useState<string[]>([]);
   const [historicalUdfs, setHistoricalUdfs] = useState<Record<string, string[]>>({});
 
-  // System settings UDF configurations
+  // System settings and UDF configurations
+  const [systemSettings, setSystemSettings] = useState<SystemSettings | null>(null);
   const [udfConfigs, setUdfConfigs] = useState<UserDefinedFieldConfig[]>([]);
+
+  // Helpers for Master Fields Control (Transporter, Driver, Destination, Source, Contract)
+  const getMasterConfig = (id: 'transporter' | 'driver' | 'destination' | 'source' | 'contract'): MasterFieldControl => {
+    if (systemSettings?.masterFieldsConfig && Array.isArray(systemSettings.masterFieldsConfig)) {
+      const found = systemSettings.masterFieldsConfig.find(m => m.id === id);
+      if (found) return found;
+    }
+    let enabled = true;
+    if (id === 'transporter') enabled = systemSettings?.showTransporter !== false;
+    if (id === 'driver') enabled = systemSettings?.showDriver !== false;
+    if (id === 'destination') enabled = systemSettings?.showDestination !== false;
+    if (id === 'source') enabled = systemSettings?.showSource !== false;
+    if (id === 'contract') enabled = systemSettings?.showContract !== false;
+    const def = DEFAULT_MASTER_FIELDS_CONFIG.find(m => m.id === id);
+    return {
+      id,
+      name: def?.name || id,
+      enabled,
+      label: def?.label || id,
+      mandatory: false,
+      description: def?.description || ''
+    };
+  };
+
+  const isMasterEnabled = (id: 'transporter' | 'driver' | 'destination' | 'source' | 'contract'): boolean => {
+    return getMasterConfig(id).enabled;
+  };
+
+  const isMasterMandatory = (id: 'transporter' | 'driver' | 'destination' | 'source' | 'contract'): boolean => {
+    const cfg = getMasterConfig(id);
+    return cfg.enabled && cfg.mandatory;
+  };
+
+  const getMasterLabel = (id: 'transporter' | 'driver' | 'destination' | 'source' | 'contract'): string => {
+    return getMasterConfig(id).label;
+  };
   
   // Selected pending transaction for Second Weight
   const [activePendingTx, setActivePendingTx] = useState<WeighmentTransaction | null>(null);
@@ -190,9 +228,12 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
         }
       }
 
-      // Load UDF configurations from System Settings
-      if (sysSettings && sysSettings.udfConfigs) {
-        setUdfConfigs(sysSettings.udfConfigs);
+      // Load System Settings, UDF configurations, and Master Fields Controls
+      if (sysSettings) {
+        setSystemSettings(sysSettings);
+        if (sysSettings.udfConfigs) {
+          setUdfConfigs(sysSettings.udfConfigs);
+        }
       }
 
       // Extract unique previous entries combining Master Data and historical logs
@@ -567,6 +608,28 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
           return;
         }
       }
+    }
+
+    // Validate enabled mandatory Master Data Fields
+    if (isMasterEnabled('source') && isMasterMandatory('source') && !source.trim()) {
+      setValidationError(`Field "${getMasterLabel('source')}" is mandatory.`);
+      return;
+    }
+    if (isMasterEnabled('contract') && isMasterMandatory('contract') && !selectedContractId) {
+      setValidationError(`Field "${getMasterLabel('contract')}" is mandatory.`);
+      return;
+    }
+    if (isMasterEnabled('transporter') && isMasterMandatory('transporter') && !selectedTransporterId) {
+      setValidationError(`Field "${getMasterLabel('transporter')}" is mandatory.`);
+      return;
+    }
+    if (isMasterEnabled('driver') && isMasterMandatory('driver') && !selectedDriverId) {
+      setValidationError(`Field "${getMasterLabel('driver')}" is mandatory.`);
+      return;
+    }
+    if (isMasterEnabled('destination') && isMasterMandatory('destination') && !destination.trim()) {
+      setValidationError(`Field "${getMasterLabel('destination')}" is mandatory.`);
+      return;
     }
 
     setLoading(true);
@@ -1017,23 +1080,32 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
               </div>
 
               {/* Source / Origin */}
-              <div>
-                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Source / Origin</label>
-                <div className="mt-1">
-                  <SearchableSelect
-                    options={[
-                      ...sources.map(s => ({ value: s.sourceName, label: s.sourceName, sublabel: s.sourceCode + (s.location ? ` • ${s.location}` : '') })),
-                      ...historicalSources
-                        .filter(hs => !sources.some(s => s.sourceName.toLowerCase() === hs.toLowerCase()))
-                        .map(s => ({ value: s, label: s }))
-                    ]}
-                    value={source}
-                    onChange={setSource}
-                    placeholder="SELECT OR TYPE CARGO SOURCE..."
-                    isCreatable={true}
-                  />
+              {isMasterEnabled('source') && (
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">
+                      {getMasterLabel('source')} {isMasterMandatory('source') ? '*' : ''}
+                    </label>
+                    <span className="text-[9px] font-mono text-slate-400">
+                      {isMasterMandatory('source') ? 'Required' : 'Optional Master'}
+                    </span>
+                  </div>
+                  <div className="mt-1">
+                    <SearchableSelect
+                      options={[
+                        ...sources.map(s => ({ value: s.sourceName, label: s.sourceName, sublabel: s.sourceCode + (s.location ? ` • ${s.location}` : '') })),
+                        ...historicalSources
+                          .filter(hs => !sources.some(s => s.sourceName.toLowerCase() === hs.toLowerCase()))
+                          .map(s => ({ value: s, label: s }))
+                      ]}
+                      value={source}
+                      onChange={setSource}
+                      placeholder={`SELECT OR TYPE ${getMasterLabel('source').toUpperCase()}...`}
+                      isCreatable={true}
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {/* Right Col Form */}
@@ -1083,7 +1155,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
               </div>
 
               {/* Commercial Contract / Quota Tracking */}
-              {(() => {
+              {isMasterEnabled('contract') && (() => {
                 const selectedCustObj = customers.find(c => c.id === selectedCustomerId);
                 // When company is selected, show ONLY contracts against that company!
                 // When no company is selected yet, show all contracts so user can pick contract directly.
@@ -1122,7 +1194,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                     <div className="flex items-center justify-between">
                       <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono flex items-center gap-1.5">
                         <ScrollText className="w-3.5 h-3.5 text-[#F97316]" />
-                        Contract Master (Quota Tracking)
+                        {getMasterLabel('contract')} {isMasterMandatory('contract') ? '*' : ''}
                       </label>
                       <div className="flex items-center gap-2">
                         {selectedCustomerId && (
@@ -1301,7 +1373,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                     Material Cargo Type *
                   </label>
                   {(() => {
-                    const activeContract = contracts.find(c => c.id === selectedContractId);
+                    const activeContract = isMasterEnabled('contract') ? contracts.find(c => c.id === selectedContractId) : undefined;
                     if (activeContract) {
                       return (
                         <span className="text-[9px] font-black text-blue-900 bg-blue-100 px-2 py-0.5 rounded border border-blue-300 font-mono">
@@ -1315,7 +1387,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                 <div className="mt-1">
                   <SearchableSelect
                     options={(() => {
-                      const activeContract = contracts.find(c => c.id === selectedContractId);
+                      const activeContract = isMasterEnabled('contract') ? contracts.find(c => c.id === selectedContractId) : undefined;
                       // STRICT CONTRACT RESTRICTION:
                       // If a contract is selected, ONLY the materials linked against that contract are shown!
                       // Any materials not linked with the contract are excluded.
@@ -1345,14 +1417,14 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                     value={selectedMaterialId}
                     onChange={setSelectedMaterialId}
                     placeholder={
-                      selectedContractId
+                      isMasterEnabled('contract') && selectedContractId
                         ? 'SELECT CONTRACT MATERIAL CARGO...'
                         : 'SEARCH MATERIAL CARGO...'
                     }
                   />
                 </div>
                 {(() => {
-                  const activeContract = contracts.find(c => c.id === selectedContractId);
+                  const activeContract = isMasterEnabled('contract') ? contracts.find(c => c.id === selectedContractId) : undefined;
                   if (activeContract) {
                     return (
                       <p className="mt-1 text-[10px] text-blue-800 font-mono font-medium flex items-center gap-1">
@@ -1365,50 +1437,77 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
               </div>
 
               {/* Transporter */}
-              <div>
-                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Transporter Agency</label>
-                <div className="mt-1">
-                  <SearchableSelect
-                    options={transporters.map(t => ({ value: t.id, label: t.transporterName, sublabel: t.transporterCode }))}
-                    value={selectedTransporterId}
-                    onChange={setSelectedTransporterId}
-                    placeholder="SEARCH TRANSPORTER AGENCY..."
-                  />
+              {isMasterEnabled('transporter') && (
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">
+                      {getMasterLabel('transporter')} {isMasterMandatory('transporter') ? '*' : ''}
+                    </label>
+                    <span className="text-[9px] font-mono text-slate-400">
+                      {isMasterMandatory('transporter') ? 'Required' : 'Optional Master'}
+                    </span>
+                  </div>
+                  <div className="mt-1">
+                    <SearchableSelect
+                      options={transporters.map(t => ({ value: t.id, label: t.transporterName, sublabel: t.transporterCode }))}
+                      value={selectedTransporterId}
+                      onChange={setSelectedTransporterId}
+                      placeholder={`SEARCH ${getMasterLabel('transporter').toUpperCase()}...`}
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Driver registry */}
-              <div>
-                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Active Driver</label>
-                <div className="mt-1">
-                  <SearchableSelect
-                    options={drivers.map(d => ({ value: d.id || d.driverName, label: d.driverName, sublabel: d.transporterName ? `${d.transporterName}${d.licenseNumber ? ` • ${d.licenseNumber}` : ''}` : (d.licenseNumber || '') }))}
-                    value={selectedDriverId}
-                    onChange={setSelectedDriverId}
-                    placeholder="SEARCH DRIVER REGISTRY..."
-                    isCreatable={true}
-                  />
+              {isMasterEnabled('driver') && (
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">
+                      {getMasterLabel('driver')} {isMasterMandatory('driver') ? '*' : ''}
+                    </label>
+                    <span className="text-[9px] font-mono text-slate-400">
+                      {isMasterMandatory('driver') ? 'Required' : 'Optional Master'}
+                    </span>
+                  </div>
+                  <div className="mt-1">
+                    <SearchableSelect
+                      options={drivers.map(d => ({ value: d.id || d.driverName, label: d.driverName, sublabel: d.transporterName ? `${d.transporterName}${d.licenseNumber ? ` • ${d.licenseNumber}` : ''}` : (d.licenseNumber || '') }))}
+                      value={selectedDriverId}
+                      onChange={setSelectedDriverId}
+                      placeholder={`SEARCH ${getMasterLabel('driver').toUpperCase()}...`}
+                      isCreatable={true}
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Destination */}
-              <div>
-                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Destination</label>
-                <div className="mt-1">
-                  <SearchableSelect
-                    options={[
-                      ...destinations.map(d => ({ value: d.destinationName, label: d.destinationName, sublabel: d.destinationCode + (d.location ? ` • ${d.location}` : '') })),
-                      ...historicalDestinations
-                        .filter(hd => !destinations.some(d => d.destinationName.toLowerCase() === hd.toLowerCase()))
-                        .map(d => ({ value: d, label: d }))
-                    ]}
-                    value={destination}
-                    onChange={setDestination}
-                    placeholder="SELECT OR TYPE CARGO DESTINATION..."
-                    isCreatable={true}
-                  />
+              {isMasterEnabled('destination') && (
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">
+                      {getMasterLabel('destination')} {isMasterMandatory('destination') ? '*' : ''}
+                    </label>
+                    <span className="text-[9px] font-mono text-slate-400">
+                      {isMasterMandatory('destination') ? 'Required' : 'Optional Master'}
+                    </span>
+                  </div>
+                  <div className="mt-1">
+                    <SearchableSelect
+                      options={[
+                        ...destinations.map(d => ({ value: d.destinationName, label: d.destinationName, sublabel: d.destinationCode + (d.location ? ` • ${d.location}` : '') })),
+                        ...historicalDestinations
+                          .filter(hd => !destinations.some(d => d.destinationName.toLowerCase() === hd.toLowerCase()))
+                          .map(d => ({ value: d, label: d }))
+                      ]}
+                      value={destination}
+                      onChange={setDestination}
+                      placeholder={`SELECT OR TYPE ${getMasterLabel('destination').toUpperCase()}...`}
+                      isCreatable={true}
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           </div>
 
