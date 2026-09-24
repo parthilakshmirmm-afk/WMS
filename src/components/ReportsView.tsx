@@ -3,7 +3,7 @@ import {
   Compass, Search, Filter, Printer, Download, RefreshCw, FileText, 
   Trash2, ShieldAlert, ArrowRightLeft, User, Check, ShieldCheck, BadgeInfo, Eye, Tag,
   Pencil, Lock, Scale, AlertTriangle, GitBranch, Zap, Mail, MessageSquare,
-  Briefcase, Layers, BarChart3, TrendingUp, CheckCircle, Percent, ChevronRight
+  Briefcase, Layers, BarChart3, TrendingUp, CheckCircle, Percent, ChevronRight, Globe
 } from 'lucide-react';
 import { api } from '../utils/api';
 import { 
@@ -421,6 +421,22 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
       setTimeout(() => setSuccessMsg(''), 4000);
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to void docket.');
+    }
+  };
+
+  const handleManualApiPush = async (tx: WeighmentTransaction) => {
+    try {
+      const res = await api.pushTransactionToApi(tx.id);
+      if (res.success) {
+        setSuccessMsg(`Docket #${tx.transactionNo} pushed to external API successfully! (HTTP ${res.log.statusCode})`);
+        setTransactions(prev => prev.map(t => t.id === tx.id ? { ...t, apiPushStatus: 'pushed', apiPushTime: new Date().toISOString() } : t));
+      } else {
+        alert(`Failed to push Docket #${tx.transactionNo} to API: ${res.message || res.log?.errorMessage}`);
+        setTransactions(prev => prev.map(t => t.id === tx.id ? { ...t, apiPushStatus: 'failed', apiPushError: res.log?.errorMessage } : t));
+      }
+      setTimeout(() => setSuccessMsg(''), 4000);
+    } catch (err: any) {
+      alert(`API Push error: ${err.message || err}`);
     }
   };
 
@@ -1370,6 +1386,23 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
                               {tx.status.toUpperCase()}
                             </span>
                           )}
+                          {tx.apiPushStatus && !tx.isCancelled && (
+                            <div className="mt-1">
+                              <span 
+                                className={`inline-flex items-center gap-1 text-[8px] font-mono font-bold px-1.5 py-0.5 rounded border ${
+                                  tx.apiPushStatus === 'pushed'
+                                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                                    : tx.apiPushStatus === 'failed'
+                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                    : 'bg-slate-100 text-slate-600 border-slate-200'
+                                }`}
+                                title={tx.apiPushError ? `API Error: ${tx.apiPushError}` : `API Status: ${tx.apiPushStatus}`}
+                              >
+                                <Globe className="w-2.5 h-2.5" />
+                                {tx.apiPushStatus.toUpperCase()}
+                              </span>
+                            </div>
+                          )}
                         </td>
 
                         {/* Action buttons */}
@@ -1394,6 +1427,14 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
                                 title="Print Docket"
                               >
                                 <Printer className="w-3.5 h-3.5" />
+                              </button>
+                              <button 
+                                type="button"
+                                onClick={() => handleManualApiPush(tx)}
+                                className="p-1.5 text-slate-700 hover:text-indigo-600 rounded border border-slate-200 hover:border-slate-950 hover:bg-indigo-50 transition-colors inline-flex items-center gap-1 cursor-pointer"
+                                title={`Push Transaction Details to External API (${tx.apiPushStatus || 'Not pushed'})`}
+                              >
+                                <Globe className="w-3.5 h-3.5 text-indigo-600" />
                               </button>
                               <button 
                                 type="button"

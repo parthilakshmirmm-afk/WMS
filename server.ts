@@ -15,6 +15,12 @@ import {
   generateDocketWhatsAppText
 } from './server/emailService';
 import { dispatchDirectWhatsAppMessage, sanitizePhoneNumber } from './server/whatsappService';
+import { 
+  dispatchTransactionToApi, 
+  testApiIntegrationConnection, 
+  buildTransactionPayload 
+} from './server/apiIntegrationService';
+import { ApiIntegrationSettings } from './src/types';
 
 // Load environment variables from .env file
 dotenv.config();
@@ -853,7 +859,16 @@ app.post('/api/transactions', async (req: Request, res: Response) => {
       }).catch(err => console.warn('[AutoEmail] Background dispatch error:', err));
     }
 
-    res.json({ ...completedTx, emailDispatched, emailRecipients });
+    // Automatic API Push dispatch if enabled
+    const apiSettings = DB.getApiIntegrationSettings();
+    let apiPushDispatched = false;
+    if (apiSettings?.enabled && apiSettings?.autoPushOnCompletion) {
+      apiPushDispatched = true;
+      dispatchTransactionToApi(completedTx, { operatorName })
+        .catch(err => console.warn('[AutoApiPush] Background dispatch error:', err));
+    }
+
+    res.json({ ...completedTx, emailDispatched, emailRecipients, apiPushDispatched });
     return;
   }
 
@@ -963,7 +978,16 @@ app.post('/api/transactions', async (req: Request, res: Response) => {
       }).catch(err => console.warn('[AutoEmail] Background dispatch error:', err));
     }
 
-    res.json({ ...newTx, emailDispatched, emailRecipients });
+    // Automatic API Push dispatch if enabled
+    const apiSettings = DB.getApiIntegrationSettings();
+    let apiPushDispatched = false;
+    if (apiSettings?.enabled && apiSettings?.autoPushOnCompletion) {
+      apiPushDispatched = true;
+      dispatchTransactionToApi(newTx, { operatorName })
+        .catch(err => console.warn('[AutoApiPush] Background dispatch error:', err));
+    }
+
+    res.json({ ...newTx, emailDispatched, emailRecipients, apiPushDispatched });
   } else {
     // Standard process - First Weight (goes to pending list)
     let finalEntryImagePath = entryImagePath;
@@ -2253,6 +2277,96 @@ app.delete('/api/audit-logs/:id', (req: Request, res: Response) => {
   }
   logs.splice(idx, 1);
   res.json({ success: true });
+});
+
+// ==========================================
+// 10. EXTERNAL API INTEGRATION FOR TRANSACTION PUSH
+// ==========================================
+app.get('/api/integration/settings', (req: Request, res: Response) => {
+  res.json(DB.getApiIntegrationSettings());
+});
+
+app.post('/api/integration/settings', (req: Request, res: Response) => {
+  const settings: ApiIntegrationSettings = req.body;
+  const saved = DB.saveApiIntegrationSettings(settings);
+  logSystemAction(
+    req,
+    'Update API Integration Settings',
+    'Integration',
+    `Updated external API integration configuration. Enabled: ${saved.enabled}, Endpoint: ${saved.pushEndpointUrl}, Credential: ${saved.credentialType}, Auto-Push: ${saved.autoPushOnCompletion}`
+  );
+  res.json(saved);
+});
+
+app.get('/api/integration/logs', (req: Request, res: Response) => {
+  res.json(DB.getApiIntegrationLogs());
+});
+
+app.delete('/api/integration/logs', (req: Request, res: Response) => {
+  DB.clearApiIntegrationLogs();
+  logSystemAction(req, 'Clear API Integration Logs', 'Integration', 'Cleared all external API push dispatch logs.');
+  res.json({ success: true });
+});
+
+app.post('/api/integration/test', async (req: Request, res: Response) => {
+  try {
+    const config: ApiIntegrationSettings = req.body;
+    const testResult = await testApiIntegrationConnection(config);
+    res.json(testResult);
+  } catch (err: any) {
+    res.status(500).json({
+      success: false,
+      message: err.message || 'API connection test failed due to an unexpected server exception',
+      pushStep: {
+        statusCode: 500,
+        status: 'failed',
+        errorMessage: err.message || String(err)
+      }
+    });
+  }
+});
+
+app.post('/api/integration/push/:id', async (req: Request, res: Response) => {
+  const { id } = req.params;
+  const decodedId = decodeURIComponent(id);
+  const txs = DB.getTransactions();
+  const tx = txs.find(t => t.id === decodedId || t.transactionNo === decodedId);
+
+  if (!tx) {
+    res.status(404).json({ success: false, error: `Transaction ${decodedId} not found` });
+    return;
+  }
+
+  const operatorName = (req.headers['x-user-name'] as string) || 'Operator';
+  try {
+    const log = await dispatchTransactionToApi(tx, { manual: true, operatorName });
+    res.json({
+      success: log.status === 'success',
+      log,
+      message: log.status === 'success' 
+        ? `Successfully pushed Ticket #${tx.transactionNo} to ${log.endpointUrl} (HTTP ${log.statusCode})`
+        : `Failed to push Ticket #${tx.transactionNo}: ${log.errorMessage}`
+    });
+  } catch (err: any) {
+    res.status(500).json({ success: false, error: err.message || 'Failed to dispatch transaction to external API' });
+  }
+});
+
+app.post('/api/integration/preview-payload', (req: Request, res: Response) => {
+  const settings: ApiIntegrationSettings = req.body || DB.getApiIntegrationSettings();
+  const txs = DB.getTransactions();
+  const sampleTx = txs.find(t => t.status === 'Completed' && !t.isCancelled) || txs[0];
+  if (!sampleTx) {
+    res.status(400).json({ error: 'No transaction available for preview' });
+    return;
+  }
+  const payload = buildTransactionPayload(sampleTx, settings);
+  res.json({
+    sampleTransactionNo: sampleTx.transactionNo,
+    vehicleNumber: sampleTx.vehicleNumber,
+    format: settings.payloadFormat,
+    payload
+  });
 });
 
 // Error handling middleware

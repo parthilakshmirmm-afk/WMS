@@ -1,6 +1,7 @@
 /**
  * Client-side API Service for Weighbridge Management System
  */
+import { ApiIntegrationSettings, ApiIntegrationLog } from '../types';
 
 // Helper to get active user headers for auditing
 function getAuthHeaders(): Record<string, string> {
@@ -258,6 +259,31 @@ export const api = {
       error?: string;
     }>(
       `/api/transactions/${encodeURIComponent(transactionId)}/send-whatsapp`,
+      { method: 'POST', body: JSON.stringify(body || {}) }
+    ),
+
+  // API Integration Configuration & Dispatch
+  getApiIntegrationSettings: () => request<ApiIntegrationSettings>('/api/integration/settings'),
+  saveApiIntegrationSettings: (body: ApiIntegrationSettings) => 
+    request<ApiIntegrationSettings>('/api/integration/settings', { method: 'POST', body: JSON.stringify(body) }),
+  testApiIntegration: (body: ApiIntegrationSettings) =>
+    request<{
+      success: boolean;
+      message: string;
+      tokenStep?: any;
+      pushStep: ApiIntegrationLog;
+      payloadPreview: any;
+    }>('/api/integration/test', { method: 'POST', body: JSON.stringify(body) }),
+  getApiIntegrationLogs: () => request<ApiIntegrationLog[]>('/api/integration/logs'),
+  clearApiIntegrationLogs: () => request<{ success: boolean }>('/api/integration/logs', { method: 'DELETE' }),
+  pushTransactionToApi: (transactionId: string) =>
+    request<{ success: boolean; log: ApiIntegrationLog; message: string }>(
+      `/api/integration/push/${encodeURIComponent(transactionId)}`,
+      { method: 'POST' }
+    ),
+  previewApiPayload: (body?: ApiIntegrationSettings) =>
+    request<{ sampleTransactionNo: string; vehicleNumber: string; format: string; payload: any }>(
+      '/api/integration/preview-payload',
       { method: 'POST', body: JSON.stringify(body || {}) }
     )
 };

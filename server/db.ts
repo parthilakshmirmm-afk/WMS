@@ -6,7 +6,8 @@ import {
   WeighmentTransaction, WeighingControllerSettings, SystemSettings, AuditLog,
   CameraConfig, CCTVSettings, DEFAULT_WEIGHING_PROCESSES, EmailDispatchLog, DEFAULT_EMAIL_SETTINGS,
   WhatsAppSettings, DEFAULT_WHATSAPP_SETTINGS, Contract, ContractMaterial, ContractStatus, ContractType,
-  MasterFieldControl, DEFAULT_MASTER_FIELDS_CONFIG
+  MasterFieldControl, DEFAULT_MASTER_FIELDS_CONFIG,
+  ApiIntegrationSettings, DEFAULT_API_INTEGRATION_SETTINGS, ApiIntegrationLog, DEFAULT_API_FIELD_MAPPINGS
 } from '../src/types';
 
 const DATA_DIR = path.join(process.cwd(), 'data');
@@ -39,6 +40,7 @@ interface DBState {
   system_settings: SystemSettings;
   audit_logs: AuditLog[];
   email_logs: EmailDispatchLog[];
+  api_integration_logs?: ApiIntegrationLog[];
 }
 
 const DEFAULT_STATE: DBState = {
@@ -52,7 +54,7 @@ const DEFAULT_STATE: DBState = {
         'manage_transporters', 'manage_drivers', 'manage_sources', 'manage_destinations',
         'manage_contracts',
         'create_transaction', 'edit_transaction', 'delete_transaction', 'view_reports',
-        'export_reports', 'change_settings', 'manage_users'
+        'export_reports', 'change_settings', 'manage_users', 'manage_api_integration'
       ]
     },
     {
@@ -257,7 +259,8 @@ const DEFAULT_STATE: DBState = {
     },
     weighingProcesses: DEFAULT_WEIGHING_PROCESSES,
     emailSettings: DEFAULT_EMAIL_SETTINGS,
-    whatsappSettings: DEFAULT_WHATSAPP_SETTINGS
+    whatsappSettings: DEFAULT_WHATSAPP_SETTINGS,
+    apiIntegration: DEFAULT_API_INTEGRATION_SETTINGS
   },
   cctv_settings: {
     enabled: true,
@@ -299,6 +302,7 @@ const DEFAULT_STATE: DBState = {
     { id: 'log_3', timestamp: '2026-07-06T10:30:00.000Z', username: 'operator', role: 'Operator', action: 'Weighment Second Weight', module: 'Weighment', details: 'Completed transaction WB-20260706-001 with net weight 16000 kg.' }
   ],
   email_logs: [],
+  api_integration_logs: [],
   contracts: [
     {
       id: 'cnt_1',
@@ -2072,7 +2076,10 @@ export class DB {
         : cachedState.system_settings.emailSettings || DEFAULT_EMAIL_SETTINGS,
       whatsappSettings: settings.whatsappSettings
         ? { ...cachedState.system_settings.whatsappSettings, ...settings.whatsappSettings }
-        : cachedState.system_settings.whatsappSettings || DEFAULT_WHATSAPP_SETTINGS
+        : cachedState.system_settings.whatsappSettings || DEFAULT_WHATSAPP_SETTINGS,
+      apiIntegration: settings.apiIntegration
+        ? { ...cachedState.system_settings.apiIntegration, ...settings.apiIntegration }
+        : cachedState.system_settings.apiIntegration || DEFAULT_API_INTEGRATION_SETTINGS
     };
     persistJsonSync();
     this.syncSystemSettingsToSQL().catch(() => {});
@@ -2132,5 +2139,79 @@ export class DB {
   // --- Audit Logs ---
   public static getAuditLogs(): AuditLog[] {
     return cachedState.audit_logs || [];
+  }
+
+  // --- API Integration Settings & Logs ---
+  public static getApiIntegrationSettings(): ApiIntegrationSettings {
+    const defaultSettings = DEFAULT_API_INTEGRATION_SETTINGS;
+    const current = cachedState.system_settings?.apiIntegration;
+    if (!current) return defaultSettings;
+    
+    // Ensure all field mappings are populated even if older saved state had fewer
+    const currentMappings = current.fieldMappings || [];
+    const mergedMappings = DEFAULT_API_FIELD_MAPPINGS.map(def => {
+      const existing = currentMappings.find(m => m.sourceField === def.sourceField);
+      return existing ? existing : def;
+    });
+
+    return {
+      ...defaultSettings,
+      ...current,
+      fieldMappings: mergedMappings,
+      customHeaders: current.customHeaders || defaultSettings.customHeaders,
+      staticFields: current.staticFields || defaultSettings.staticFields
+    };
+  }
+
+  public static saveApiIntegrationSettings(settings: Partial<ApiIntegrationSettings>): ApiIntegrationSettings {
+    const current = this.getApiIntegrationSettings();
+    const updated: ApiIntegrationSettings = {
+      ...current,
+      ...settings,
+      fieldMappings: settings.fieldMappings || current.fieldMappings,
+      customHeaders: settings.customHeaders || current.customHeaders,
+      staticFields: settings.staticFields || current.staticFields
+    };
+
+    if (!cachedState.system_settings) {
+      cachedState.system_settings = DEFAULT_STATE.system_settings;
+    }
+    cachedState.system_settings.apiIntegration = updated;
+    persistJsonSync();
+    this.syncSystemSettingsToSQL().catch(() => {});
+    return updated;
+  }
+
+  public static getApiIntegrationLogs(): ApiIntegrationLog[] {
+    return cachedState.api_integration_logs || [];
+  }
+
+  public static addApiIntegrationLog(log: ApiIntegrationLog) {
+    if (!cachedState.api_integration_logs) cachedState.api_integration_logs = [];
+    cachedState.api_integration_logs.unshift(log);
+    if (cachedState.api_integration_logs.length > 500) {
+      cachedState.api_integration_logs = cachedState.api_integration_logs.slice(0, 500);
+    }
+    persistJsonSync();
+  }
+
+  public static clearApiIntegrationLogs() {
+    cachedState.api_integration_logs = [];
+    persistJsonSync();
+  }
+
+  public static updateTransactionApiStatus(txIdOrNo: string, status: 'pushed' | 'failed' | 'skipped', error?: string) {
+    const txs = cachedState.weighment_transactions || [];
+    const tx = txs.find(t => t.id === txIdOrNo || t.transactionNo === txIdOrNo);
+    if (tx) {
+      tx.apiPushStatus = status;
+      tx.apiPushTime = new Date().toISOString();
+      if (error) {
+        tx.apiPushError = error;
+      } else {
+        delete tx.apiPushError;
+      }
+      persistJsonSync();
+    }
   }
 }

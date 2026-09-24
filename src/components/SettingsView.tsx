@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Settings, Radio, Building2, ShieldCheck, Check, AlertTriangle, RefreshCw, Sliders, Camera, Video, Printer, GitBranch, Layers, Mail, MessageSquare
+  Settings, Radio, Building2, ShieldCheck, Check, AlertTriangle, RefreshCw, Sliders, Camera, Video, Printer, GitBranch, Layers, Mail, MessageSquare, Globe
 } from 'lucide-react';
 import { api } from '../utils/api';
 import { 
@@ -12,6 +12,7 @@ import CCTVSettingsCard from './CCTVSettingsCard';
 import PrintDesignerCard from './PrintDesignerCard';
 import EmailSettingsCard from './EmailSettingsCard';
 import WhatsAppSettingsCard from './WhatsAppSettingsCard';
+import ApiIntegrationCard from './ApiIntegrationCard';
 import { DEFAULT_PRINT_SETTINGS } from './TicketTemplate';
 
 interface SettingsViewProps {
@@ -95,7 +96,7 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
   const [weighingProcesses, setWeighingProcesses] = useState<WeighingProcessConfig[]>(DEFAULT_WEIGHING_PROCESSES);
 
   // Tab selector state
-  const [activeTab, setActiveTab] = useState<'all' | 'email' | 'whatsapp' | 'process' | 'master_fields' | 'print_designer' | 'cctv' | 'controller' | 'branding' | 'udf'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'api_integration' | 'email' | 'whatsapp' | 'process' | 'master_fields' | 'print_designer' | 'cctv' | 'controller' | 'branding' | 'udf'>('all');
 
   // Fetch current configs
   const loadSettings = async () => {
@@ -585,6 +586,7 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
       <div className="flex flex-wrap items-center gap-2 p-2 bg-slate-100 border-2 border-slate-950 rounded-xl shadow-[2px_2px_0px_#000]">
         {[
           { id: 'all', label: 'All Settings', icon: Settings },
+          { id: 'api_integration', label: 'API Integration (ERP Push)', icon: Globe, highlight: true },
           { id: 'email', label: 'Email Notifications', icon: Mail, highlight: true },
           { id: 'whatsapp', label: 'WhatsApp Notifications', icon: MessageSquare, highlight: true },
           { id: 'process', label: 'Weighing Processes', icon: GitBranch, highlight: false },
@@ -619,6 +621,17 @@ export default function SettingsView({ onSettingsSaved, userPrivileges }: Settin
       </div>
 
       <div id="settings-view-main" className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+      {/* EXTERNAL API INTEGRATION (ERP PUSH) CARD */}
+      {(activeTab === 'all' || activeTab === 'api_integration') && (
+        <div className="lg:col-span-2">
+          <ApiIntegrationCard
+            hasWritePrivilege={hasWritePrivilege()}
+            onSuccess={msg => { setSuccessMsg(msg); setTimeout(() => setSuccessMsg(''), 4000); }}
+            onError={msg => { setErrorMsg(msg); setTimeout(() => setErrorMsg(''), 5000); }}
+          />
+        </div>
+      )}
       
       {/* EMAIL NOTIFICATIONS & DISPATCH CARD */}
       {(activeTab === 'all' || activeTab === 'email') && (
