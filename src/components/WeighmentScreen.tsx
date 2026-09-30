@@ -3,9 +3,10 @@ import {
   Play, Radio, Search, ShieldCheck, Check, AlertTriangle, RefreshCw, Layers,
   Camera, FileText, Printer, ChevronRight, User, Trash2, ShieldAlert, BadgeInfo, Sliders, GitBranch,
   Pencil, Lock, ScrollText, Package, Zap, Keyboard, Volume2, VolumeX, HelpCircle, RotateCcw, History, Sparkles, Clock, ArrowRight,
-  Sun, Moon
+  Sun, Moon, Monitor
 } from 'lucide-react';
 import { api } from '../utils/api';
+import { broadcastTelemetry, openDriverDisplayWindow } from '../utils/telemetryChannel';
 import { 
   Vehicle, Customer, Material, Transporter, Driver, Source, Destination, Contract,
   WeighmentTransaction, WeighingControllerSettings, UserDefinedFieldConfig,
@@ -377,6 +378,27 @@ export default function WeighmentScreen({
     timer = setInterval(fetchWeight, 1000);
     return () => clearInterval(timer);
   }, [targetWeight, selectedScaleProtocol, isStable]);
+
+  // Real-Time Telemetry Broadcast to 2nd Monitor / Driver Outdoor Display
+  useEffect(() => {
+    broadcastTelemetry({
+      liveWeight,
+      isStable,
+      vehicleNumber,
+      customerName: customers.find(c => c.id === selectedCustomerId)?.customerName || '',
+      materialName: materials.find(m => m.id === selectedMaterialId)?.materialName || '',
+      firstWeight: activePendingTx ? activePendingTx.firstWeight : undefined,
+      secondWeight: activePendingTx ? liveWeight : undefined,
+      netWeight: activePendingTx ? Math.abs(liveWeight - activePendingTx.firstWeight) : undefined,
+      transactionNo: activePendingTx ? activePendingTx.transactionNo : undefined,
+      weighbridgeName: systemSettings?.weighbridgeName,
+      companyName: systemSettings?.companyName,
+      timestamp: Date.now()
+    });
+  }, [
+    liveWeight, isStable, vehicleNumber, selectedCustomerId, selectedMaterialId,
+    activePendingTx, customers, materials, systemSettings
+  ]);
 
   const hasWritePrivilege = () => {
     return userPrivileges.includes('create_transaction');
@@ -1131,6 +1153,20 @@ export default function WeighmentScreen({
               <Radio className="w-3.5 h-3.5 animate-pulse" />
               <span>Scoreboard</span>
               <kbd className="bg-black/30 px-1 py-0.2 rounded text-[9px] border border-white/20">F11</kbd>
+            </button>
+
+            {/* Direct 2nd Monitor Pop-Out Button */}
+            <button
+              type="button"
+              onClick={async () => {
+                playTerminalBeep('click');
+                await openDriverDisplayWindow();
+              }}
+              className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border-2 border-slate-700 rounded-xl text-xs font-mono font-bold flex items-center gap-1.5 shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none transition-all"
+              title="Pop-out Live Driver Display onto Secondary Monitor (HDMI / Extended Display)"
+            >
+              <Monitor className="w-3.5 h-3.5 text-[#F97316]" />
+              <span className="hidden sm:inline">2nd Monitor</span>
             </button>
 
             {/* Day / Night High-Contrast Booth Mode Toggle [F3] */}

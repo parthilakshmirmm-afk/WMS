@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { 
   LayoutDashboard, Truck, Users, Package, Compass, Settings, 
-  Database, LogOut, Clock, ShieldCheck, Activity, Terminal, ListTodo, Radio
+  Database, LogOut, Clock, ShieldCheck, Activity, Terminal, ListTodo, Radio,
+  Monitor, ExternalLink
 } from 'lucide-react';
+import { openDriverDisplayWindow } from '../utils/telemetryChannel';
 
 interface SidebarProps {
   currentView: string;
@@ -98,6 +100,24 @@ export default function Sidebar({
           );
         })}
       </nav>
+
+      {/* 2nd Monitor Driver Display Quick Launch */}
+      <div className="px-3 mb-3">
+        <button
+          type="button"
+          onClick={async () => {
+            await openDriverDisplayWindow();
+          }}
+          className="w-full flex items-center justify-between px-3 py-2 bg-slate-900 hover:bg-slate-800 text-amber-400 rounded-lg border-2 border-slate-950 text-xs font-bold transition shadow-[2px_2px_0px_#000] active:translate-y-[1px]"
+          title="Open Driver-Facing LED Display on 2nd Monitor (HDMI / Dual Screen)"
+        >
+          <span className="flex items-center gap-2">
+            <Monitor className="w-4 h-4 text-[#F97316]" />
+            <span>2nd Monitor Display</span>
+          </span>
+          <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
+        </button>
+      </div>
 
       {/* Real-time System Clock */}
       <div className="p-4 mx-4 bg-slate-950 border-2 border-slate-950 rounded-xl space-y-2 mb-4 shadow-[3px_3px_0px_rgba(0,0,0,0.5)]">

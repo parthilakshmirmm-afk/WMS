@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Sun, Moon, Radio } from 'lucide-react';
+import { Sun, Moon, Radio, Monitor } from 'lucide-react';
 import { api } from './utils/api';
 import { User, SystemSettings, WeighmentTransaction, WeighingControllerSettings } from './types';
+import { openDriverDisplayWindow } from './utils/telemetryChannel';
 
 // Components
 import Sidebar from './components/Sidebar';
@@ -14,6 +15,7 @@ import SettingsView from './components/SettingsView';
 import AdminView from './components/AdminView';
 import TicketPrint from './components/TicketPrint';
 import DriverScoreboardModal from './components/DriverScoreboardModal';
+import DriverLiveDisplay from './components/DriverLiveDisplay';
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -173,6 +175,31 @@ export default function App() {
     setPrintingTicket(tx);
   };
 
+  // Check if this window was opened as a dedicated 2nd monitor Driver Display
+  const isDriverDisplayRoute = typeof window !== 'undefined' && (
+    window.location.search.includes('view=driver-display') ||
+    window.location.hash.includes('driver-display') ||
+    activeView === 'driver-display'
+  );
+
+  if (isDriverDisplayRoute) {
+    return (
+      <DriverLiveDisplay 
+        isStandalone={true}
+        onClose={() => {
+          if (window.opener) {
+            window.close();
+          } else {
+            // Remove search param
+            const url = new URL(window.location.href);
+            url.searchParams.delete('view');
+            window.location.href = url.pathname;
+          }
+        }}
+      />
+    );
+  }
+
   if (!user) {
     return <LoginScreen onLoginSuccess={handleLoginEstablish} />;
   }
@@ -216,8 +243,21 @@ export default function App() {
               title="Launch Driver Remote LED Scoreboard Display [F11]"
             >
               <Radio className="w-3.5 h-3.5 animate-pulse" />
-              <span>Scoreboard Display</span>
+              <span>Scoreboard</span>
               <kbd className="bg-black/30 px-1 py-0.2 rounded text-[9px] border border-white/20">F11</kbd>
+            </button>
+
+            {/* Pop out to 2nd Monitor directly */}
+            <button
+              type="button"
+              onClick={async () => {
+                await openDriverDisplayWindow();
+              }}
+              className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-lg border-2 border-slate-950 text-xs font-mono font-bold flex items-center gap-1.5 shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none transition"
+              title="Pop-out Live Driver Display onto Secondary Monitor (HDMI / Dual Screen)"
+            >
+              <Monitor className="w-3.5 h-3.5 text-[#F97316]" />
+              <span className="hidden sm:inline">2nd Monitor Pop-Out</span>
             </button>
 
             {/* Day / Night High-Contrast Theme Toggle */}

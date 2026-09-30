@@ -2,9 +2,10 @@ import React, { useState, useEffect } from 'react';
 import { 
   Maximize2, Minimize2, ExternalLink, X, ShieldCheck, AlertTriangle, 
   Truck, ArrowRight, Radio, Eye, CheckCircle2, Sliders, Moon, Sun,
-  Layers, Clock, Sparkles
+  Layers, Clock, Sparkles, Monitor, Copy, Check
 } from 'lucide-react';
 import { SystemSettings } from '../types';
+import { broadcastTelemetry, openDriverDisplayWindow } from '../utils/telemetryChannel';
 
 interface DriverScoreboardModalProps {
   isOpen: boolean;
@@ -137,75 +138,42 @@ export default function DriverScoreboardModal({
     }
   };
 
-  // Dual-Monitor Pop-out Window
-  const openPopoutWindow = () => {
+  // Automatically broadcast scale state to any open 2nd monitor window or external device
+  useEffect(() => {
+    if (!isOpen) return;
+    broadcastTelemetry({
+      liveWeight,
+      isStable,
+      vehicleNumber,
+      customerName,
+      materialName,
+      firstWeight,
+      secondWeight,
+      netWeight,
+      transactionNo,
+      weighbridgeName: systemSettings?.weighbridgeName,
+      companyName: systemSettings?.companyName,
+      timestamp: Date.now(),
+      displayTheme,
+      ledColor
+    });
+  }, [
+    isOpen, liveWeight, isStable, vehicleNumber, customerName, 
+    materialName, firstWeight, secondWeight, netWeight, 
+    transactionNo, systemSettings, displayTheme, ledColor
+  ]);
+
+  // Dual-Monitor Live Pop-out Window
+  const openPopoutWindow = async () => {
     try {
-      const win = window.open(
-        '',
-        'DriverScoreboard',
-        'width=1280,height=800,menubar=no,toolbar=no,location=no,status=no'
-      );
+      const win = await openDriverDisplayWindow();
       if (!win) {
-        setPopoutNotice('Pop-up was blocked by browser. Please enable pop-ups for dual-monitor driver scoreboard.');
+        setPopoutNotice('Pop-up was blocked by browser. Please allow pop-ups for dual-monitor driver scoreboard.');
         setTimeout(() => setPopoutNotice(''), 5000);
-        return;
+      } else {
+        setPopoutNotice('Driver scoreboard launched! Drag to 2nd monitor and press F11 for full-screen.');
+        setTimeout(() => setPopoutNotice(''), 6000);
       }
-
-      win.document.title = `Driver Remote Display - ${systemSettings?.weighbridgeName || 'Weighbridge'}`;
-      win.document.body.style.margin = '0';
-      win.document.body.style.backgroundColor = displayTheme === 'day-sunlight' ? '#FEF08A' : '#05070B';
-      win.document.body.style.color = displayTheme === 'day-sunlight' ? '#0F172A' : '#ffffff';
-      win.document.body.style.fontFamily = 'monospace';
-      win.document.body.style.overflow = 'hidden';
-
-      const isDay = displayTheme === 'day-sunlight';
-      const weightColor = isDay 
-        ? '#020617' 
-        : (ledColor === 'emerald' ? '#10b981' : ledColor === 'amber' ? '#f59e0b' : ledColor === 'ruby' ? '#f43f5e' : '#f8fafc');
-      const trafficLight = isStable ? '🟢 PROCEED / EXIT' : '🔴 WAIT / WEIGHING';
-      const trafficBg = isDay ? '#1E293B' : '#0F172A';
-
-      win.document.body.innerHTML = `
-        <div style="display:flex; flex-direction:column; height:100vh; justify-content:space-between; padding:32px; box-sizing:border-box; background:${isDay ? '#FEF08A' : 'radial-gradient(circle at center, #0B1120 0%, #05070B 100%)'}; font-family:JetBrains Mono, monospace;">
-          <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:3px solid ${isDay ? '#020617' : '#1e293b'}; padding-bottom:16px;">
-            <div>
-              <div style="font-size:22px; font-weight:900; color:#f97316; letter-spacing:2px; text-transform:uppercase;">
-                ${systemSettings?.companyName || 'DG MINERALS & CEMENT CORP'}
-              </div>
-              <div style="font-size:14px; color:${isDay ? '#334155' : '#94a3b8'}; font-weight:800; text-transform:uppercase;">
-                ${systemSettings?.weighbridgeName || 'SCALE TERMINAL #1'} &bull; OUTDOOR DRIVER SCOREBOARD
-              </div>
-            </div>
-            <div style="font-size:18px; font-weight:900; background:${trafficBg}; padding:10px 24px; border-radius:10px; border:2px solid ${isDay ? '#020617' : '#334155'}; color:#ffffff;">
-              ${trafficLight}
-            </div>
-          </div>
-
-          <div style="text-align:center; padding:20px 0;">
-            <div style="font-size:160px; font-weight:900; color:${weightColor}; line-height:1; letter-spacing:4px; ${isDay ? 'text-shadow: 4px 4px 0px rgba(0,0,0,0.15);' : `text-shadow: 0 0 50px ${weightColor}40;`}">
-              ${liveWeight.toLocaleString()} <span style="font-size:48px; color:${isDay ? '#334155' : '#64748b'};">kg</span>
-            </div>
-            <div style="font-size:26px; font-weight:900; color:${isDay ? '#020617' : '#e2e8f0'}; margin-top:24px; letter-spacing:3px;">
-              ${isStable ? '✔ STABLE WEIGHT CERTIFIED [S]' : '⚠ VEHICLE IN MOTION - KEEP VEHICLE STILL [M]'}
-            </div>
-          </div>
-
-          <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:20px; background:${isDay ? '#ffffff' : '#0F172A'}; padding:24px; border-radius:14px; border:3px solid ${isDay ? '#020617' : '#1e293b'}; box-shadow:${isDay ? '6px 6px 0px #020617' : 'none'};">
-            <div>
-              <div style="font-size:11px; color:${isDay ? '#64748B' : '#94a3b8'}; text-transform:uppercase; font-weight:800;">Vehicle Registration</div>
-              <div style="font-size:28px; font-weight:900; color:#f97316;">${vehicleNumber || 'NO TRUCK ON SCALE'}</div>
-            </div>
-            <div>
-              <div style="font-size:11px; color:${isDay ? '#64748B' : '#94a3b8'}; text-transform:uppercase; font-weight:800;">Cargo Material</div>
-              <div style="font-size:24px; font-weight:900; color:${isDay ? '#020617' : '#ffffff'};">${materialName || 'UNSPECIFIED'}</div>
-            </div>
-            <div>
-              <div style="font-size:11px; color:${isDay ? '#64748B' : '#94a3b8'}; text-transform:uppercase; font-weight:800;">Customer / Consignee</div>
-              <div style="font-size:22px; font-weight:900; color:${isDay ? '#020617' : '#ffffff'}; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${customerName || 'GENERAL CLIENT'}</div>
-            </div>
-          </div>
-        </div>
-      `;
     } catch {
       setPopoutNotice('Unable to launch popout window. Using in-app driver display.');
       setTimeout(() => setPopoutNotice(''), 4000);
