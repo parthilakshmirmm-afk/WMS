@@ -16,6 +16,7 @@ import SearchableSelect from './SearchableSelect';
 import EmailDocketModal from './EmailDocketModal';
 import EmailReportModal from './EmailReportModal';
 import WhatsAppDocketModal from './WhatsAppDocketModal';
+import TransactionGraphReport from './TransactionGraphReport';
 
 interface ReportsViewProps {
   onPrintTicket: (tx: WeighmentTransaction) => void;
@@ -24,10 +25,11 @@ interface ReportsViewProps {
 
 type ReportType = 
   | 'detailed' | 'daily' | 'contract' | 'vehicle' | 'customer' | 'material' | 'transporter' 
-  | 'driver' | 'pending' | 'completed' | 'single' | 'standard' | 'audit_logs' | 'cancelled';
+  | 'driver' | 'pending' | 'completed' | 'single' | 'standard' | 'audit_logs' | 'cancelled' | 'graph';
 
 export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsViewProps) {
   const [reportType, setReportType] = useState<ReportType>('detailed');
+  const [viewMode, setViewMode] = useState<'table' | 'graph'>('table');
   const [transactions, setTransactions] = useState<WeighmentTransaction[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
   const [loading, setLoading] = useState(false);
@@ -204,6 +206,8 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
 
     // 5. Report specific type logic
     switch (reportType) {
+      case 'graph':
+        return true;
       case 'contract':
         return Boolean(tx.contractCode || tx.contractId);
       case 'cancelled':
@@ -613,39 +617,78 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 border-b-2 border-slate-950 pb-4">
         <div>
           <h1 className="text-2xl font-black text-slate-900 tracking-tight uppercase font-display">Audit & Transaction Reports</h1>
-          <p className="text-xs font-bold text-slate-500 uppercase tracking-wide">Generate logs, track user activity, check pending vehicles, or void tickets</p>
+          <p className="text-xs font-bold text-slate-500 uppercase tracking-wide">Generate logs, visual graph analytics, track user activity, check pending vehicles, or void tickets</p>
         </div>
 
-        {/* Report Category Select */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Select Report Ledger:</label>
-          <select
-            value={reportType}
-            onChange={e => {
-              setReportType(e.target.value as ReportType);
-              // Clear queries on shift
-              setVehicleQuery('');
-              setCustomerQuery('');
-              setMaterialQuery('');
-              setTransporterQuery('');
-              setDriverQuery('');
-              setSourceQuery('');
-              setDestinationQuery('');
-              setWeighingProcessQuery('');
-              setContractQuery('');
-            }}
-            className="p-2.5 bg-white border-2 border-slate-950 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-[#F97316] outline-none shadow-[2px_2px_0px_#000]"
-          >
-            <option value="detailed">Detailed Transaction Log</option>
-            <option value="contract">📜 Contract Ledger & Quota Fulfillment Report</option>
-            <option value="daily">Daily Weighment Ledger</option>
-            <option value="pending">Pending Vehicle Report</option>
-            <option value="completed">Completed Ticket Report</option>
-            <option value="single">Single Process Report</option>
-            <option value="standard">Standard Process Report</option>
-            <option value="cancelled">Voided / Cancelled Tickets</option>
-            <option value="audit_logs">System User Activity Audit</option>
-          </select>
+        {/* View Mode Toggle & Report Category Select */}
+        <div className="flex flex-wrap items-center gap-3">
+          {reportType !== 'audit_logs' && (
+            <div className="flex items-center bg-slate-100 p-1 rounded-xl border-2 border-slate-950 shadow-[2px_2px_0px_#000]">
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('table');
+                  if (reportType === 'graph') setReportType('detailed');
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase font-mono flex items-center gap-1.5 transition ${
+                  viewMode === 'table' && reportType !== 'graph'
+                    ? 'bg-white text-slate-900 border-2 border-slate-950 shadow-[1px_1px_0px_#000]'
+                    : 'text-slate-600 hover:text-slate-950'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" /> Table View
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('graph');
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-black uppercase font-mono flex items-center gap-1.5 transition ${
+                  viewMode === 'graph' || reportType === 'graph'
+                    ? 'bg-[#F97316] text-white border-2 border-slate-950 shadow-[1px_1px_0px_#000]'
+                    : 'text-slate-600 hover:text-slate-950'
+                }`}
+              >
+                <BarChart3 className="w-3.5 h-3.5" /> Graph Report
+              </button>
+            </div>
+          )}
+
+          <div className="flex items-center gap-2">
+            <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Report Ledger:</label>
+            <select
+              value={reportType}
+              onChange={e => {
+                const val = e.target.value as ReportType;
+                setReportType(val);
+                if (val === 'graph') {
+                  setViewMode('graph');
+                }
+                // Clear queries on shift
+                setVehicleQuery('');
+                setCustomerQuery('');
+                setMaterialQuery('');
+                setTransporterQuery('');
+                setDriverQuery('');
+                setSourceQuery('');
+                setDestinationQuery('');
+                setWeighingProcessQuery('');
+                setContractQuery('');
+              }}
+              className="p-2.5 bg-white border-2 border-slate-950 rounded-xl text-xs font-bold text-slate-900 focus:ring-2 focus:ring-[#F97316] outline-none shadow-[2px_2px_0px_#000]"
+            >
+              <option value="detailed">Detailed Transaction Log</option>
+              <option value="graph">📊 Visual Graph & Analytics Report</option>
+              <option value="contract">📜 Contract Ledger & Quota Fulfillment Report</option>
+              <option value="daily">Daily Weighment Ledger</option>
+              <option value="pending">Pending Vehicle Report</option>
+              <option value="completed">Completed Ticket Report</option>
+              <option value="single">Single Process Report</option>
+              <option value="standard">Standard Process Report</option>
+              <option value="cancelled">Voided / Cancelled Tickets</option>
+              <option value="audit_logs">System User Activity Audit</option>
+            </select>
+          </div>
         </div>
       </div>
 
@@ -1177,7 +1220,38 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
         </div>
       )}
 
-      {/* CORE REPORTS TABLE */}
+      {/* CORE REPORTS TABLE OR GRAPH REPORT */}
+      {reportType !== 'audit_logs' && (viewMode === 'graph' || reportType === 'graph') ? (
+        <TransactionGraphReport
+          transactions={filteredTransactions}
+          allTransactionsCount={transactions.length}
+          reportType={reportType}
+          startDate={startDate}
+          endDate={endDate}
+          systemSettings={systemSettings}
+          onSwitchToTable={() => {
+            setViewMode('table');
+            if (reportType === 'graph') setReportType('detailed');
+          }}
+          onFilterByItem={(dim, val) => {
+            if (dim === 'material') setMaterialQuery(val);
+            else if (dim === 'customer') setCustomerQuery(val);
+            else if (dim === 'vehicle') setVehicleQuery(val);
+            else if (dim === 'transporter') setTransporterQuery(val);
+            else if (dim === 'process') setWeighingProcessQuery(val);
+            else if (dim === 'timeline') {
+              try {
+                const d = new Date(val);
+                if (!isNaN(d.getTime())) {
+                  const iso = d.toISOString().slice(0, 10);
+                  setStartDate(iso);
+                  setEndDate(iso);
+                }
+              } catch {}
+            }
+          }}
+        />
+      ) : (
       <div className="bento-card bg-white overflow-hidden">
         
         {/* Table Header Action Bar */}
@@ -1199,6 +1273,13 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
 
             {reportType !== 'audit_logs' && hasExportPrivilege() && (
               <>
+                <button 
+                  onClick={() => setViewMode('graph')}
+                  className="px-3 py-1.5 bg-gradient-to-r from-orange-500 to-amber-500 text-white border-2 border-slate-950 text-xs font-black rounded-lg transition shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none flex items-center gap-1.5 hover:from-orange-600 hover:to-amber-600 cursor-pointer"
+                  title="View this report in interactive graphs"
+                >
+                  <BarChart3 className="w-3.5 h-3.5" /> Graph Report
+                </button>
                 <button 
                   onClick={() => handleExport('Excel')}
                   className="px-3 py-1.5 bg-white border-2 border-slate-950 text-xs font-black text-slate-900 rounded-lg transition shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none flex items-center gap-1.5 hover:bg-slate-50"
@@ -1482,6 +1563,7 @@ export default function ReportsView({ onPrintTicket, userPrivileges }: ReportsVi
         )}
 
       </div>
+      )}
 
       {/* EDIT TRANSACTION MODAL DIALOG (Weights & Timestamps Locked per Legal Metrology) */}
       {editingTx && (
