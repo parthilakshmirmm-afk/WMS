@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Play, Radio, Search, ShieldCheck, Check, AlertTriangle, RefreshCw, Layers,
   Camera, FileText, Printer, ChevronRight, User, Trash2, ShieldAlert, BadgeInfo, Sliders, GitBranch,
-  Pencil, Lock, ScrollText, Package
+  Pencil, Lock, ScrollText, Package, Zap, Keyboard, Volume2, VolumeX, HelpCircle, RotateCcw, History, Sparkles, Clock, ArrowRight
 } from 'lucide-react';
 import { api } from '../utils/api';
 import { 
@@ -128,6 +128,70 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
   const [manualOverrideWeightInput, setManualOverrideWeightInput] = useState('');
   const [manualOverrideReasonInput, setManualOverrideReasonInput] = useState('');
   const [activeOverrideReason, setActiveOverrideReason] = useState('');
+
+  // Operator Speed Weighing Mode & Keyboard Hotkeys State
+  const [speedMode, setSpeedMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('weighbridge_speed_mode') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+
+  const [audioFeedback, setAudioFeedback] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('weighbridge_audio_beep') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+
+  const [showHotkeysModal, setShowHotkeysModal] = useState(false);
+  const [lastCompletedTx, setLastCompletedTx] = useState<WeighmentTransaction | null>(null);
+  const [recentSpeedHistory, setRecentSpeedHistory] = useState<WeighmentTransaction[]>([]);
+
+  // Web Audio Terminal Beeper
+  const playTerminalBeep = (type: 'success' | 'warning' | 'click' = 'success') => {
+    if (!audioFeedback) return;
+    try {
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+
+      if (type === 'success') {
+        // High industrial chime (A5 -> D6)
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, ctx.currentTime);
+        osc.frequency.setValueAtTime(1174.66, ctx.currentTime + 0.08);
+        gain.gain.setValueAtTime(0.12, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.25);
+      } else if (type === 'warning') {
+        // Low industrial error buzz
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(220, ctx.currentTime);
+        gain.gain.setValueAtTime(0.18, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.3);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.3);
+      } else {
+        // Crisp tactile click
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(1000, ctx.currentTime);
+        gain.gain.setValueAtTime(0.06, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.05);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.05);
+      }
+    } catch {
+      // Audio autoplay restrictions before first user interaction
+    }
+  };
 
   // Helper to simulate weight movement / motion when vehicle boards scale
   const triggerMotionPeriod = (durationMs = 2800) => {
@@ -256,6 +320,13 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
         udfSugs[key] = Array.from(new Set(allTxs.map(tx => tx[key]).filter(Boolean))) as string[];
       }
       setHistoricalUdfs(udfSugs);
+
+      // Populate recent speed history and last completed docket
+      if (allTxs && allTxs.length > 0) {
+        const sorted = [...allTxs].sort((a, b) => new Date(b.firstWeightTime).getTime() - new Date(a.firstWeightTime).getTime());
+        setRecentSpeedHistory(sorted.slice(0, 6));
+        setLastCompletedTx(prev => prev || sorted[0]);
+      }
     } catch (e: any) {
       setValidationError('Failed to sync system registries.');
     }
@@ -467,6 +538,217 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
       setLoading(false);
     }
   };
+
+  // Speed Repeat / Shuttle Trip Handler
+  const handleRepeatLastTrip = (targetTx?: WeighmentTransaction) => {
+    const tx = targetTx || lastCompletedTx;
+    if (!tx) {
+      setValidationError('No previous transaction available to repeat.');
+      playTerminalBeep('warning');
+      return;
+    }
+    
+    handleClearForm();
+
+    // Auto-fill from transaction
+    handleVehicleChange(tx.vehicleNumber);
+    setRfidTagSearch(tx.rfidTag || '');
+
+    // Match customer
+    const cust = customers.find(c => c.customerName.toLowerCase() === tx.customerName.toLowerCase());
+    if (cust) setSelectedCustomerId(cust.id);
+
+    // Match contract
+    if (tx.contractId) {
+      setSelectedContractId(tx.contractId);
+    }
+
+    // Match material
+    const mat = materials.find(m => m.materialName.toLowerCase() === tx.materialName.toLowerCase());
+    if (mat) setSelectedMaterialId(mat.id);
+    else if (tx.contractId) setSelectedMaterialId(`cnt_mat_${tx.materialName}`);
+
+    // Match transporter & driver
+    const trans = transporters.find(t => t.transporterName.toLowerCase() === tx.transporterName.toLowerCase());
+    if (trans) setSelectedTransporterId(trans.id);
+    setSelectedDriverId(tx.driverName || '');
+
+    // Route & Process
+    if (tx.source) setSource(tx.source);
+    if (tx.destination) setDestination(tx.destination);
+    if (tx.weighingProcess) {
+      setSelectedProcess(tx.weighingProcess as WeighingProcessName);
+      const procCfg = weighingProcesses.find(p => p.name === tx.weighingProcess);
+      if (procCfg) setProcessType(procCfg.weighingType);
+    }
+
+    setSuccessMessage(`⚡ Speed Shuttle: Loaded repeat parameters for Vehicle ${tx.vehicleNumber} (${tx.materialName}) [F10]`);
+    playTerminalBeep('click');
+    setTimeout(() => setSuccessMessage(''), 4000);
+  };
+
+  // Cycle through weighing processes via hotkey F6
+  const handleCycleProcess = () => {
+    const enabledProcs = weighingProcesses.filter(p => p.enabled);
+    if (enabledProcs.length <= 1) return;
+    const currentIndex = enabledProcs.findIndex(p => p.name === selectedProcess);
+    const nextIndex = (currentIndex + 1) % enabledProcs.length;
+    const nextProc = enabledProcs[nextIndex];
+    setSelectedProcess(nextProc.name);
+    setProcessType(nextProc.weighingType);
+    playTerminalBeep('click');
+    setSuccessMessage(`Process Cycled: ${nextProc.name} [${nextProc.weighingType}] [F6]`);
+    setTimeout(() => setSuccessMessage(''), 2500);
+  };
+
+  // Instant Focus on Vehicle Input [F7]
+  const handleFocusVehicleInput = () => {
+    const el = document.querySelector('#scale-vehicle-input input') as HTMLInputElement | null;
+    if (el) {
+      el.focus();
+      el.select();
+      playTerminalBeep('click');
+    }
+  };
+
+  // Global Operator Keyboard Hotkeys Listener
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
+
+      // F1 or ? (outside text input) -> Toggle Cheatsheet
+      if (e.key === 'F1' || (e.key === '?' && !isInput)) {
+        e.preventDefault();
+        setShowHotkeysModal(prev => !prev);
+        return;
+      }
+
+      // Escape -> Close modal if open, otherwise clear form
+      if (e.key === 'Escape') {
+        if (showHotkeysModal) {
+          e.preventDefault();
+          setShowHotkeysModal(false);
+          return;
+        }
+        if (showOverrideModal) {
+          e.preventDefault();
+          setShowOverrideModal(false);
+          return;
+        }
+        e.preventDefault();
+        handleClearForm();
+        playTerminalBeep('click');
+        return;
+      }
+
+      // F2 or Ctrl+Enter -> Capture & Save Weighment Docket
+      if (e.key === 'F2' || (e.ctrlKey && e.key === 'Enter')) {
+        e.preventDefault();
+        handleSaveTransaction();
+        return;
+      }
+
+      // Space -> Quick certify / stabilize if outside text inputs
+      if (e.key === ' ' && !isInput) {
+        e.preventDefault();
+        if (!isStable) {
+          setScaleStability(true);
+        } else if (vehicleNumber && selectedCustomerId && selectedMaterialId) {
+          handleSaveTransaction();
+        } else {
+          handleFocusVehicleInput();
+        }
+        return;
+      }
+
+      // F4 -> Reprint / Print Docket
+      if (e.key === 'F4') {
+        e.preventDefault();
+        if (lastCompletedTx) {
+          onTicketSaved(lastCompletedTx);
+        } else {
+          setValidationError('No recent docket available to print. Complete a weighment first [F4].');
+          playTerminalBeep('warning');
+          setTimeout(() => setValidationError(''), 4000);
+        }
+        return;
+      }
+
+      // F5 -> Refresh telemetry and masters
+      if (e.key === 'F5' && !e.ctrlKey) {
+        e.preventDefault();
+        syncMasters();
+        playTerminalBeep('click');
+        setSuccessMessage('Scale Telemetry & Masters Synchronized [F5]');
+        setTimeout(() => setSuccessMessage(''), 2500);
+        return;
+      }
+
+      // F6 -> Cycle Process
+      if (e.key === 'F6') {
+        e.preventDefault();
+        handleCycleProcess();
+        return;
+      }
+
+      // F7 -> Focus Vehicle Input
+      if (e.key === 'F7') {
+        e.preventDefault();
+        handleFocusVehicleInput();
+        return;
+      }
+
+      // F8 -> Next Pending Vehicle Return
+      if (e.key === 'F8') {
+        e.preventDefault();
+        if (pendingTxs.length > 0) {
+          const nextTx = activePendingTx
+            ? pendingTxs.find(tx => tx.id !== activePendingTx.id) || pendingTxs[0]
+            : pendingTxs[0];
+          loadPendingTx(nextTx);
+          playTerminalBeep('click');
+        } else {
+          setValidationError('No pending return vehicles in queue [F8].');
+          playTerminalBeep('warning');
+          setTimeout(() => setValidationError(''), 3000);
+        }
+        return;
+      }
+
+      // F9 -> Manual Weight Override Modal
+      if (e.key === 'F9') {
+        e.preventDefault();
+        handleOpenOverrideModal();
+        return;
+      }
+
+      // F10 or Alt+R -> Speed Repeat Last Trip
+      if (e.key === 'F10' || (e.altKey && (e.key === 'r' || e.key === 'R'))) {
+        e.preventDefault();
+        handleRepeatLastTrip();
+        return;
+      }
+
+      // Alt + 1..5 -> Quick Pick Pending Vehicle by Index
+      if (e.altKey && e.key >= '1' && e.key <= '5') {
+        const idx = parseInt(e.key, 10) - 1;
+        if (pendingTxs[idx]) {
+          e.preventDefault();
+          loadPendingTx(pendingTxs[idx]);
+          playTerminalBeep('click');
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [
+    showHotkeysModal, showOverrideModal, isStable, vehicleNumber, 
+    selectedCustomerId, selectedMaterialId, lastCompletedTx, 
+    weighingProcesses, selectedProcess, pendingTxs, activePendingTx,
+    audioFeedback
+  ]);
 
   // Reset screen inputs
   const handleClearForm = () => {
@@ -726,10 +1008,16 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
       // Trigger callback (loads print dialog on parent)
       onTicketSaved(result);
 
+      // Record last completed docket for speed shuttle & audio feedback
+      setLastCompletedTx(result);
+      setRecentSpeedHistory(prev => [result, ...prev.filter(x => x.id !== result.id)].slice(0, 6));
+      playTerminalBeep('success');
+
       setTimeout(() => setSuccessMessage(''), 5000);
 
     } catch (err: any) {
       setValidationError(err.message || 'Failed to capture scale weighing.');
+      playTerminalBeep('warning');
     } finally {
       setLoading(false);
     }
@@ -741,6 +1029,123 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
       {/* Operating panel + Form Inputs (Left 2 Columns) */}
       <div className="xl:col-span-2 space-y-6">
         
+        {/* OPERATOR SPEED WEIGHING & HOTKEYS COMMAND BAR */}
+        <div className="bg-slate-900 border-2 border-slate-950 rounded-2xl p-3.5 text-white flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-[4px_4px_0px_#000]">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                const next = !speedMode;
+                setSpeedMode(next);
+                try { localStorage.setItem('weighbridge_speed_mode', String(next)); } catch {}
+                playTerminalBeep('click');
+              }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-black font-mono uppercase tracking-wider flex items-center gap-1.5 border-2 transition-all shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none ${
+                speedMode
+                  ? 'bg-gradient-to-r from-orange-500 to-amber-500 text-white border-orange-300 ring-2 ring-orange-500/50'
+                  : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-white'
+              }`}
+              title="Toggle Speed Weighing Mode (Quick Shuttle, Hotkeys & Express Queue)"
+            >
+              <Zap className={`w-3.5 h-3.5 ${speedMode ? 'text-amber-200 animate-pulse fill-amber-200' : 'text-slate-500'}`} />
+              Speed Mode: {speedMode ? 'ACTIVE' : 'OFF'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowHotkeysModal(true)}
+              className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-xs font-black font-mono uppercase tracking-wider flex items-center gap-1.5 transition"
+              title="View full keyboard hotkeys guide [F1 or ?]"
+            >
+              <Keyboard className="w-3.5 h-3.5 text-orange-400" />
+              Hotkeys <kbd className="bg-slate-900 px-1 py-0.2 rounded text-[9px] border border-slate-700">F1 / ?</kbd>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const next = !audioFeedback;
+                setAudioFeedback(next);
+                try { localStorage.setItem('weighbridge_audio_beep', String(next)); } catch {}
+                if (next) playTerminalBeep('success');
+              }}
+              className="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 rounded-xl text-xs font-mono font-bold flex items-center gap-1 transition"
+              title={audioFeedback ? "Terminal Acoustic Beeper Enabled" : "Terminal Acoustic Beeper Muted"}
+            >
+              {audioFeedback ? (
+                <>
+                  <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
+                  <span className="text-[10px] hidden sm:inline font-mono">Beeper ON</span>
+                </>
+              ) : (
+                <>
+                  <VolumeX className="w-3.5 h-3.5 text-slate-500" />
+                  <span className="text-[10px] hidden sm:inline text-slate-500 font-mono">Muted</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {/* Quick Repeat Last Trip Action Button */}
+          {lastCompletedTx && (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleRepeatLastTrip()}
+                className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 border-2 border-orange-500/70 hover:border-orange-500 text-orange-400 hover:text-orange-300 rounded-xl text-xs font-black font-mono uppercase tracking-wider flex items-center gap-1.5 transition-all shadow-sm active:translate-y-[1px]"
+                title={`Quick Repeat Shuttle Trip: ${lastCompletedTx.vehicleNumber} (${lastCompletedTx.materialName}) [F10]`}
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Repeat Last <span className="text-white font-bold hidden sm:inline">[{lastCompletedTx.vehicleNumber}]</span>
+                <kbd className="bg-slate-950 text-orange-400 px-1 py-0.2 rounded text-[9px] border border-orange-500/50">F10</kbd>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* SPEED MODE EXPRESS RETURN QUEUE (When Speed Mode is Active) */}
+        {speedMode && (
+          <div className="bg-amber-50 border-2 border-slate-950 p-3 rounded-2xl space-y-2 shadow-[3px_3px_0px_#000]">
+            <div className="flex items-center justify-between text-xs font-mono font-black text-amber-950">
+              <span className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider">
+                <Zap className="w-3.5 h-3.5 text-[#F97316] fill-[#F97316]" />
+                Express Return Queue & Shuttle Shortcuts
+              </span>
+              <span className="text-[10px] text-slate-500 font-normal">
+                Press hotkey or click chip to auto-load scale
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Quick Pending Return Chips (Alt+1 to Alt+5) */}
+              {pendingTxs.length > 0 ? (
+                pendingTxs.slice(0, 5).map((tx, idx) => (
+                  <button
+                    key={tx.id}
+                    type="button"
+                    onClick={() => loadPendingTx(tx)}
+                    className={`px-2.5 py-1 rounded-lg border-2 text-xs font-mono font-black flex items-center gap-1.5 transition-all shadow-[1px_1px_0px_#000] active:translate-y-[1px] ${
+                      activePendingTx?.id === tx.id
+                        ? 'bg-amber-400 text-slate-950 border-slate-950 ring-2 ring-amber-500'
+                        : 'bg-white text-slate-900 border-slate-950 hover:bg-orange-50'
+                    }`}
+                  >
+                    <span className="px-1 py-0.2 bg-slate-900 text-amber-300 rounded text-[9px]">
+                      Alt+{idx + 1}
+                    </span>
+                    <span>{tx.vehicleNumber}</span>
+                    <span className="text-[10px] text-slate-500 font-normal">({tx.firstWeight} kg)</span>
+                  </button>
+                ))
+              ) : (
+                <span className="text-[11px] text-slate-500 font-mono italic">
+                  No return trucks in pending queue &bull; Scale ready for new arrivals [F7]
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* LED INDICATOR DISPLAY */}
         <div className="bento-card-dark bg-slate-950 p-6 shadow-xl flex flex-col md:flex-row items-center justify-between gap-6 relative overflow-hidden">
           {/* Subtle neon grid background overlay */}
@@ -983,13 +1388,19 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
 
               {/* Vehicle registration */}
               <div>
-                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono">Vehicle Number *</label>
+                <label className="block text-[10px] font-black text-slate-500 uppercase tracking-wider font-mono flex items-center justify-between">
+                  <span>Vehicle Number *</span>
+                  <kbd className="px-1.5 py-0.2 bg-slate-200 text-slate-800 rounded text-[9px] font-mono border border-slate-400 font-black">
+                    F7
+                  </kbd>
+                </label>
                 <div className="mt-1">
                   <SearchableSelect
+                    id="scale-vehicle-input"
                     options={vehicles.map(v => ({ value: v.vehicleNumber, label: v.vehicleNumber, sublabel: v.rfidTag ? `RFID: ${v.rfidTag}` : undefined }))}
                     value={vehicleNumber}
                     onChange={handleVehicleChange}
-                    placeholder="Search or type Vehicle..."
+                    placeholder="Search or type Vehicle... [F7]"
                     isCreatable={true}
                   />
                 </div>
@@ -1635,7 +2046,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
               <button
                 onClick={handleSaveTransaction}
                 disabled={loading}
-                title={!isStable ? "Weight is in motion [Status: M]. Must wait for stable reading [Status: S]." : "Save transaction"}
+                title={!isStable ? "Weight is in motion [Status: M]. Must wait for stable reading [Status: S]." : "Save transaction [F2]"}
                 className={`px-6 py-2.5 text-xs font-black uppercase tracking-wider font-mono rounded-lg border-2 border-slate-950 shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none flex items-center gap-2 transition-all ${
                   !isStable 
                     ? 'bg-amber-400 hover:bg-amber-500 text-amber-950 border-amber-950 cursor-pointer' 
@@ -1654,7 +2065,10 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                 ) : (
                   <>
                     <ShieldCheck className="w-4 h-4" /> 
-                    {activePendingTx ? 'Complete 2nd Weighment' : processType === 'Standard' ? 'Log 1st Weighment' : 'Complete Single Weighment'}
+                    <span>{activePendingTx ? 'Complete 2nd Weighment' : processType === 'Standard' ? 'Log 1st Weighment' : 'Complete Single Weighment'}</span>
+                    <kbd className="ml-1 px-1.5 py-0.5 bg-black/40 text-white rounded text-[10px] font-mono border border-white/30">
+                      F2
+                    </kbd>
                   </>
                 )}
               </button>
@@ -1694,6 +2108,9 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
           <div className="flex items-center justify-between border-b-2 border-slate-950 pb-2">
             <h3 className="font-black text-slate-950 text-xs uppercase tracking-widest flex items-center gap-1.5 font-mono">
               <Layers className="w-4 h-4 text-[#F97316]" /> Pending scale returns
+              <kbd className="px-1.5 py-0.2 bg-amber-100 text-amber-950 rounded text-[9px] font-mono border border-amber-400 font-bold">
+                F8
+              </kbd>
             </h3>
             <span className="font-black text-[10px] bg-amber-100 text-amber-950 px-2 py-0.5 rounded-full font-mono border border-slate-950">
               {pendingTxs.length}
@@ -1838,6 +2255,275 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* OPERATOR KEYBOARD HOTKEYS & SPEED WEIGHING CHEATSHEET MODAL */}
+      {showHotkeysModal && (
+        <div id="hotkeys-cheatsheet-modal" className="fixed inset-0 bg-slate-950/80 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-5 overflow-y-auto">
+          <div className="bg-white rounded-2xl border-4 border-slate-950 shadow-[10px_10px_0px_#0F172A] w-full max-w-2xl overflow-hidden flex flex-col my-auto max-h-[90vh] animate-in fade-in zoom-in-95 duration-150">
+            {/* Header */}
+            <div className="bg-slate-950 text-white px-6 py-4 border-b-4 border-slate-950 flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-[#F97316] text-white rounded-lg border-2 border-white shadow-[2px_2px_0px_#fff]">
+                  <Keyboard className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-black text-sm uppercase tracking-wider font-mono">
+                    Operator Keyboard Hotkeys & Speed Guide
+                  </h3>
+                  <p className="text-[11px] text-slate-300 mt-0.5">
+                    Industrial scale command shortcuts for rapid, hands-on-keyboard weighment throughput
+                  </p>
+                </div>
+              </div>
+              <button 
+                type="button"
+                onClick={() => setShowHotkeysModal(false)}
+                className="text-slate-400 hover:text-white text-lg font-mono font-bold p-1 transition-colors"
+                title="Close [Esc]"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Content */}
+            <div className="p-6 overflow-y-auto space-y-6 text-xs">
+              
+              {/* Feature Banner: Speed Mode */}
+              <div className="bg-gradient-to-r from-orange-50 to-amber-50 border-2 border-orange-300 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-[#F97316] text-white flex items-center justify-center shrink-0">
+                    <Zap className="w-4 h-4 fill-white" />
+                  </div>
+                  <div>
+                    <h4 className="font-black font-mono uppercase text-slate-900 text-xs">
+                      Speed Weighing Mode: {speedMode ? 'ACTIVE' : 'OFF'}
+                    </h4>
+                    <p className="text-[11px] text-slate-600">
+                      Enables one-touch repeat shuttle trips, express return queue chips, and rapid keyboard flow.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !speedMode;
+                      setSpeedMode(next);
+                      try { localStorage.setItem('weighbridge_speed_mode', String(next)); } catch {}
+                      playTerminalBeep('click');
+                    }}
+                    className={`px-3 py-1.5 rounded-lg font-mono text-xs font-black uppercase border-2 shadow-[2px_2px_0px_#000] active:translate-y-[1px] ${
+                      speedMode ? 'bg-orange-600 text-white border-slate-950' : 'bg-white text-slate-800 border-slate-950'
+                    }`}
+                  >
+                    {speedMode ? 'Enabled' : 'Disabled'}
+                  </button>
+                </div>
+              </div>
+
+              {/* Section 1: Scale Control & Weighing Actions */}
+              <div className="space-y-2">
+                <span className="text-[10px] font-black uppercase text-slate-500 font-mono tracking-wider flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  Scale Operations & Weighment Certification
+                </span>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
+                    <div>
+                      <span className="font-bold text-slate-900 block text-xs">Capture & Save Docket</span>
+                      <span className="text-[10px] text-slate-500">Certifies stable weight & logs ticket</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <kbd className="px-2 py-1 bg-slate-900 text-white rounded font-mono font-bold text-xs border border-slate-700 shadow-sm">
+                        F2
+                      </kbd>
+                      <span className="text-slate-400 text-[10px]">or</span>
+                      <kbd className="px-1.5 py-1 bg-slate-200 text-slate-800 rounded font-mono font-bold text-[10px]">
+                        Ctrl+↵
+                      </kbd>
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
+                    <div>
+                      <span className="font-bold text-slate-900 block text-xs">Quick Lock / Stabilize</span>
+                      <span className="text-[10px] text-slate-500">Locks stable weight or confirms</span>
+                    </div>
+                    <kbd className="px-2.5 py-1 bg-slate-900 text-white rounded font-mono font-bold text-xs border border-slate-700 shadow-sm">
+                      Space
+                    </kbd>
+                  </div>
+
+                  <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
+                    <div>
+                      <span className="font-bold text-slate-900 block text-xs">Reprint / Print Docket</span>
+                      <span className="text-[10px] text-slate-500">Prints active or last saved ticket</span>
+                    </div>
+                    <kbd className="px-2 py-1 bg-slate-900 text-white rounded font-mono font-bold text-xs border border-slate-700 shadow-sm">
+                      F4
+                    </kbd>
+                  </div>
+
+                  <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
+                    <div>
+                      <span className="font-bold text-slate-900 block text-xs">Refresh Scale Telemetry</span>
+                      <span className="text-[10px] text-slate-500">Syncs hardware indicator & queue</span>
+                    </div>
+                    <kbd className="px-2 py-1 bg-slate-900 text-white rounded font-mono font-bold text-xs border border-slate-700 shadow-sm">
+                      F5
+                    </kbd>
+                  </div>
+
+                  <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
+                    <div>
+                      <span className="font-bold text-slate-900 block text-xs">Manual Weight Override</span>
+                      <span className="text-[10px] text-slate-500">Audited emergency calibration</span>
+                    </div>
+                    <kbd className="px-2 py-1 bg-slate-900 text-white rounded font-mono font-bold text-xs border border-slate-700 shadow-sm">
+                      F9
+                    </kbd>
+                  </div>
+
+                  <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
+                    <div>
+                      <span className="font-bold text-slate-900 block text-xs">Clear Scale Form</span>
+                      <span className="text-[10px] text-slate-500">Resets terminal for next vehicle</span>
+                    </div>
+                    <kbd className="px-2 py-1 bg-slate-900 text-white rounded font-mono font-bold text-xs border border-slate-700 shadow-sm">
+                      Esc
+                    </kbd>
+                  </div>
+                </div>
+              </div>
+
+              {/* Section 2: Rapid Data Entry & Repeat Shuttle */}
+              <div className="space-y-2">
+                <span className="text-[10px] font-black uppercase text-slate-500 font-mono tracking-wider flex items-center gap-1.5">
+                  <Zap className="w-3.5 h-3.5 text-[#F97316]" />
+                  Rapid Data Entry & Repeat Shuttle Trips
+                </span>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="p-2.5 bg-amber-50/60 rounded-xl border border-amber-300 flex items-center justify-between">
+                    <div>
+                      <span className="font-black text-slate-900 block text-xs">Repeat Last Trip (Shuttle)</span>
+                      <span className="text-[10px] text-slate-600">Re-populates truck, client, material & route</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <kbd className="px-2 py-1 bg-[#F97316] text-white rounded font-mono font-bold text-xs border border-orange-700 shadow-sm">
+                        F10
+                      </kbd>
+                      <span className="text-slate-400 text-[10px]">or</span>
+                      <kbd className="px-1.5 py-1 bg-slate-200 text-slate-800 rounded font-mono font-bold text-[10px]">
+                        Alt+R
+                      </kbd>
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
+                    <div>
+                      <span className="font-bold text-slate-900 block text-xs">Cycle Weighing Process</span>
+                      <span className="text-[10px] text-slate-500">Switches Inbound &rarr; Outbound &rarr; Single</span>
+                    </div>
+                    <kbd className="px-2 py-1 bg-slate-900 text-white rounded font-mono font-bold text-xs border border-slate-700 shadow-sm">
+                      F6
+                    </kbd>
+                  </div>
+
+                  <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
+                    <div>
+                      <span className="font-bold text-slate-900 block text-xs">Focus Vehicle Registration</span>
+                      <span className="text-[10px] text-slate-500">Puts cursor in vehicle search box</span>
+                    </div>
+                    <kbd className="px-2 py-1 bg-slate-900 text-white rounded font-mono font-bold text-xs border border-slate-700 shadow-sm">
+                      F7
+                    </kbd>
+                  </div>
+
+                  <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
+                    <div>
+                      <span className="font-bold text-slate-900 block text-xs">Load Next Pending Return</span>
+                      <span className="text-[10px] text-slate-500">Loads next truck awaiting 2nd tare</span>
+                    </div>
+                    <kbd className="px-2 py-1 bg-slate-900 text-white rounded font-mono font-bold text-xs border border-slate-700 shadow-sm">
+                      F8
+                    </kbd>
+                  </div>
+
+                  <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between sm:col-span-2">
+                    <div>
+                      <span className="font-bold text-slate-900 block text-xs">Pick Specific Pending Return Truck (1 to 5)</span>
+                      <span className="text-[10px] text-slate-500">Directly loads 1st, 2nd, 3rd, 4th, or 5th truck from the pending queue</span>
+                    </div>
+                    <div className="flex items-center gap-1 font-mono">
+                      <kbd className="px-1.5 py-0.5 bg-slate-900 text-amber-300 rounded text-xs">Alt+1</kbd>
+                      <kbd className="px-1.5 py-0.5 bg-slate-900 text-amber-300 rounded text-xs">Alt+2</kbd>
+                      <kbd className="px-1.5 py-0.5 bg-slate-900 text-amber-300 rounded text-xs">Alt+3</kbd>
+                      <span className="text-slate-400 text-[10px]">...</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Section 3: Audio Indicator Setting */}
+              <div className="p-3 bg-slate-100 rounded-xl flex items-center justify-between border border-slate-200">
+                <div className="flex items-center gap-2.5">
+                  {audioFeedback ? (
+                    <Volume2 className="w-4 h-4 text-emerald-600" />
+                  ) : (
+                    <VolumeX className="w-4 h-4 text-slate-400" />
+                  )}
+                  <div>
+                    <span className="font-bold text-slate-900 text-xs block">Acoustic Terminal Beeper</span>
+                    <span className="text-[10px] text-slate-500">Plays industrial audio tone on certification and warnings</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => playTerminalBeep('success')}
+                    className="px-2.5 py-1 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded text-[10px] font-mono font-bold"
+                  >
+                    Test Tone
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !audioFeedback;
+                      setAudioFeedback(next);
+                      try { localStorage.setItem('weighbridge_audio_beep', String(next)); } catch {}
+                      if (next) playTerminalBeep('success');
+                    }}
+                    className={`px-3 py-1 rounded text-xs font-mono font-black ${
+                      audioFeedback ? 'bg-emerald-600 text-white' : 'bg-slate-300 text-slate-700'
+                    }`}
+                  >
+                    {audioFeedback ? 'ON' : 'MUTED'}
+                  </button>
+                </div>
+              </div>
+
+            </div>
+
+            {/* Footer */}
+            <div className="bg-slate-100 px-6 py-3 border-t-2 border-slate-200 flex items-center justify-between">
+              <span className="text-[11px] text-slate-500 font-mono">
+                Press <kbd className="px-1 py-0.2 bg-white rounded border border-slate-300 text-slate-800 font-bold">Esc</kbd> anytime to dismiss
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowHotkeysModal(false)}
+                className="px-5 py-1.5 bg-slate-950 text-white rounded-lg font-mono text-xs font-black uppercase hover:bg-slate-800 shadow-[2px_2px_0px_#000]"
+              >
+                Got It
+              </button>
+            </div>
           </div>
         </div>
       )}
