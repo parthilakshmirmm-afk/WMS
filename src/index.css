@@ -90,3 +90,101 @@
     background-color: white;
   }
 }
+
+/* ======================================================== */
+/* HIGH-CONTRAST INDUSTRIAL DAY / NIGHT THEME RULES         */
+/* ======================================================== */
+.theme-night {
+  color-scheme: dark;
+}
+
+/* Night Cards & Panels */
+.theme-night .bento-card {
+  background-color: #0B1120 !important;
+  border-color: #334155 !important;
+  box-shadow: 4px 4px 0px #020617 !important;
+  color: #F8FAFC !important;
+}
+
+.theme-night .bento-card h1,
+.theme-night .bento-card h2,
+.theme-night .bento-card h3,
+.theme-night .bento-card h4,
+.theme-night .bento-card .text-slate-900,
+.theme-night .bento-card .text-slate-950 {
+  color: #F8FAFC !important;
+}
+
+.theme-night .bento-card .text-slate-700,
+.theme-night .bento-card .text-slate-600 {
+  color: #CBD5E1 !important;
+}
+
+.theme-night .bento-card .text-slate-500 {
+  color: #94A3B8 !important;
+}
+
+/* Form Inputs, Selects, and Textareas */
+.theme-night .bento-input {
+  background-color: #0F172A !important;
+  border-color: #334155 !important;
+  color: #F8FAFC !important;
+}
+
+.theme-night .bento-input:focus {
+  background-color: #1E293B !important;
+  box-shadow: 0 0 0 2px #F97316 !important;
+}
+
+.theme-night .bento-btn-secondary {
+  background-color: #1E293B !important;
+  color: #F8FAFC !important;
+  border-color: #475569 !important;
+  box-shadow: 3px 3px 0px #020617 !important;
+}
+
+.theme-night input:not([type="checkbox"]):not([type="radio"]),
+.theme-night select,
+.theme-night textarea {
+  background-color: #0F172A !important;
+  color: #F8FAFC !important;
+  border-color: #334155 !important;
+}
+
+.theme-night input::placeholder,
+.theme-night textarea::placeholder {
+  color: #64748B !important;
+}
+
+/* Dropdown Menus and Popovers */
+.theme-night .relative > div.absolute {
+  background-color: #0B1120 !important;
+  border-color: #334155 !important;
+  box-shadow: 4px 4px 0px #020617 !important;
+  color: #F8FAFC !important;
+}
+
+.theme-night .divide-slate-100 > * {
+  border-color: #1E293B !important;
+}
+
+.theme-night .border-slate-100,
+.theme-night .border-slate-200 {
+  border-color: #1E293B !important;
+}
+
+/* Tables in Night Mode */
+.theme-night table th {
+  background-color: #0F172A !important;
+  color: #94A3B8 !important;
+  border-color: #334155 !important;
+}
+
+.theme-night table td {
+  border-color: #1E293B !important;
+  color: #E2E8F0 !important;
+}
+
+.theme-night table tr:hover td {
+  background-color: #1E293B40 !important;
+}

@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { 
   Play, Radio, Search, ShieldCheck, Check, AlertTriangle, RefreshCw, Layers,
   Camera, FileText, Printer, ChevronRight, User, Trash2, ShieldAlert, BadgeInfo, Sliders, GitBranch,
-  Pencil, Lock, ScrollText, Package, Zap, Keyboard, Volume2, VolumeX, HelpCircle, RotateCcw, History, Sparkles, Clock, ArrowRight
+  Pencil, Lock, ScrollText, Package, Zap, Keyboard, Volume2, VolumeX, HelpCircle, RotateCcw, History, Sparkles, Clock, ArrowRight,
+  Sun, Moon
 } from 'lucide-react';
 import { api } from '../utils/api';
 import { 
@@ -13,13 +14,21 @@ import {
 } from '../types';
 import CCTVStream from './CCTVStream';
 import SearchableSelect from './SearchableSelect';
+import DriverScoreboardModal from './DriverScoreboardModal';
 
 interface WeighmentScreenProps {
   onTicketSaved: (tx: WeighmentTransaction) => void;
   userPrivileges: string[];
+  theme?: 'day' | 'night';
+  onToggleTheme?: () => void;
 }
 
-export default function WeighmentScreen({ onTicketSaved, userPrivileges }: WeighmentScreenProps) {
+export default function WeighmentScreen({ 
+  onTicketSaved, 
+  userPrivileges,
+  theme = 'day',
+  onToggleTheme
+}: WeighmentScreenProps) {
   // Master Registries (loaded for dropdowns)
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -147,6 +156,7 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
   });
 
   const [showHotkeysModal, setShowHotkeysModal] = useState(false);
+  const [showScoreboardModal, setShowScoreboardModal] = useState(false);
   const [lastCompletedTx, setLastCompletedTx] = useState<WeighmentTransaction | null>(null);
   const [recentSpeedHistory, setRecentSpeedHistory] = useState<WeighmentTransaction[]>([]);
 
@@ -626,6 +636,11 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
 
       // Escape -> Close modal if open, otherwise clear form
       if (e.key === 'Escape') {
+        if (showScoreboardModal) {
+          e.preventDefault();
+          setShowScoreboardModal(false);
+          return;
+        }
         if (showHotkeysModal) {
           e.preventDefault();
           setShowHotkeysModal(false);
@@ -639,6 +654,24 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
         e.preventDefault();
         handleClearForm();
         playTerminalBeep('click');
+        return;
+      }
+
+      // F11 -> Toggle Driver Remote Scoreboard Display
+      if (e.key === 'F11') {
+        e.preventDefault();
+        setShowScoreboardModal(prev => !prev);
+        playTerminalBeep('click');
+        return;
+      }
+
+      // F3 -> Toggle Day / Night High-Contrast Booth Mode
+      if (e.key === 'F3') {
+        e.preventDefault();
+        if (onToggleTheme) {
+          onToggleTheme();
+          playTerminalBeep('click');
+        }
         return;
       }
 
@@ -744,10 +777,10 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
-    showHotkeysModal, showOverrideModal, isStable, vehicleNumber, 
+    showHotkeysModal, showOverrideModal, showScoreboardModal, isStable, vehicleNumber, 
     selectedCustomerId, selectedMaterialId, lastCompletedTx, 
     weighingProcesses, selectedProcess, pendingTxs, activePendingTx,
-    audioFeedback
+    audioFeedback, onToggleTheme
   ]);
 
   // Reset screen inputs
@@ -1084,6 +1117,51 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                 </>
               )}
             </button>
+
+            {/* Driver Remote Scoreboard Display Launch [F11] */}
+            <button
+              type="button"
+              onClick={() => {
+                setShowScoreboardModal(true);
+                playTerminalBeep('click');
+              }}
+              className="px-3 py-1.5 bg-[#F97316] hover:bg-orange-600 text-white border-2 border-slate-950 rounded-xl text-xs font-black font-mono uppercase tracking-wider flex items-center gap-1.5 shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none transition-all"
+              title="Launch Outdoor Driver Remote LED Scoreboard Display [F11]"
+            >
+              <Radio className="w-3.5 h-3.5 animate-pulse" />
+              <span>Scoreboard</span>
+              <kbd className="bg-black/30 px-1 py-0.2 rounded text-[9px] border border-white/20">F11</kbd>
+            </button>
+
+            {/* Day / Night High-Contrast Booth Mode Toggle [F3] */}
+            {onToggleTheme && (
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleTheme();
+                  playTerminalBeep('click');
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-mono font-bold flex items-center gap-1.5 border-2 transition-all shadow-[2px_2px_0px_#000] active:translate-y-[1px] active:shadow-none ${
+                  theme === 'night'
+                    ? 'bg-slate-800 text-amber-300 border-amber-500/60 hover:bg-slate-700'
+                    : 'bg-white text-slate-800 border-slate-950 hover:bg-slate-100'
+                }`}
+                title={`Toggle Day / Night High-Contrast Booth Mode [F3] (Current: ${theme === 'night' ? 'Night Mode' : 'Day Mode'})`}
+              >
+                {theme === 'night' ? (
+                  <>
+                    <Moon className="w-3.5 h-3.5 text-amber-300" />
+                    <span className="hidden sm:inline">Night Booth</span>
+                  </>
+                ) : (
+                  <>
+                    <Sun className="w-3.5 h-3.5 text-amber-600" />
+                    <span className="hidden sm:inline">Day Booth</span>
+                  </>
+                )}
+                <kbd className="bg-slate-950 text-slate-300 px-1 py-0.2 rounded text-[9px] border border-slate-700">F3</kbd>
+              </button>
+            )}
           </div>
 
           {/* Quick Repeat Last Trip Action Button */}
@@ -1307,15 +1385,30 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                 </span>
               )}
 
-              <button
-                type="button"
-                onClick={handleOpenOverrideModal}
-                className="inline-flex items-center gap-1 text-[9px] font-mono font-black uppercase tracking-wider px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/50 transition-colors"
-                title="Manually override live scale weight (audited in security log)"
-              >
-                <Sliders className="w-2.5 h-2.5 text-[#F97316]" />
-                {isManualOverride ? 'Edit Override' : 'Manual Override'}
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowScoreboardModal(true);
+                    playTerminalBeep('click');
+                  }}
+                  className="inline-flex items-center gap-1 text-[9px] font-mono font-black uppercase tracking-wider px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-orange-400 border border-orange-500/50 transition-colors"
+                  title="Launch Outdoor Driver Remote LED Scoreboard Mirror [F11]"
+                >
+                  <Radio className="w-2.5 h-2.5 text-orange-400" />
+                  Scoreboard [F11]
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleOpenOverrideModal}
+                  className="inline-flex items-center gap-1 text-[9px] font-mono font-black uppercase tracking-wider px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/50 transition-colors"
+                  title="Manually override live scale weight (audited in security log)"
+                >
+                  <Sliders className="w-2.5 h-2.5 text-[#F97316]" />
+                  {isManualOverride ? 'Edit Override' : 'Manual Override'}
+                </button>
+              </div>
             </div>
 
             {/* Warning banner when Manual Override is Active */}
@@ -2470,7 +2563,37 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
                 </div>
               </div>
 
-              {/* Section 3: Audio Indicator Setting */}
+              {/* Section 3: Outdoor Driver Scoreboard & Booth Display Theme */}
+              <div className="space-y-2">
+                <span className="text-[10px] font-black uppercase text-slate-500 font-mono tracking-wider flex items-center gap-1.5">
+                  <Radio className="w-3.5 h-3.5 text-[#F97316]" />
+                  Driver Remote Display & High-Contrast Booth Themes
+                </span>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="p-2.5 bg-orange-50/70 rounded-xl border border-orange-300 flex items-center justify-between">
+                    <div>
+                      <span className="font-black text-slate-900 block text-xs">Driver Remote Scoreboard</span>
+                      <span className="text-[10px] text-slate-600">Opens full-screen outdoor LED driver mirror</span>
+                    </div>
+                    <kbd className="px-2 py-1 bg-[#F97316] text-white rounded font-mono font-bold text-xs border border-orange-700 shadow-sm">
+                      F11
+                    </kbd>
+                  </div>
+
+                  <div className="p-2.5 bg-slate-50 rounded-xl border border-slate-200 flex items-center justify-between">
+                    <div>
+                      <span className="font-bold text-slate-900 block text-xs">Day / Night Booth Mode</span>
+                      <span className="text-[10px] text-slate-500">Toggles high-contrast night/day UI</span>
+                    </div>
+                    <kbd className="px-2 py-1 bg-slate-900 text-white rounded font-mono font-bold text-xs border border-slate-700 shadow-sm">
+                      F3
+                    </kbd>
+                  </div>
+                </div>
+              </div>
+
+              {/* Section 4: Audio Indicator Setting */}
               <div className="p-3 bg-slate-100 rounded-xl flex items-center justify-between border border-slate-200">
                 <div className="flex items-center gap-2.5">
                   {audioFeedback ? (
@@ -2526,6 +2649,24 @@ export default function WeighmentScreen({ onTicketSaved, userPrivileges }: Weigh
             </div>
           </div>
         </div>
+      )}
+
+      {/* DRIVER REMOTE SCOREBOARD MODAL (LIVE ACTIVE SCALE TELEMETRY) */}
+      {showScoreboardModal && (
+        <DriverScoreboardModal
+          isOpen={showScoreboardModal}
+          onClose={() => setShowScoreboardModal(false)}
+          liveWeight={liveWeight}
+          isStable={isStable}
+          vehicleNumber={vehicleNumber}
+          customerName={customers.find(c => c.id === selectedCustomerId)?.customerName}
+          materialName={materials.find(m => m.id === selectedMaterialId)?.materialName}
+          firstWeight={activePendingTx ? activePendingTx.firstWeight : undefined}
+          secondWeight={activePendingTx ? liveWeight : undefined}
+          netWeight={activePendingTx ? Math.abs(liveWeight - activePendingTx.firstWeight) : undefined}
+          transactionNo={activePendingTx ? activePendingTx.transactionNo : undefined}
+          systemSettings={systemSettings}
+        />
       )}
 
     </div>
